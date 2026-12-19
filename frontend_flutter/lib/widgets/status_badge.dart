@@ -3,7 +3,7 @@ import 'package:flutter/material.dart';
 import '../models/citizen_case.dart';
 import '../theme/app_theme.dart';
 
-/// Crisp, theme-aware status badge for both Light and Dark government themes.
+/// Quiet subtle status dot + short single-line label.
 class StatusBadge extends StatelessWidget {
   const StatusBadge({
     super.key,
@@ -16,61 +16,36 @@ class StatusBadge extends StatelessWidget {
   Widget build(BuildContext context) {
     final p = context.palette;
 
-    final (Color fg, Color bg, Color border, IconData icon) = switch (status) {
-      CaseStatus.verified => (
-          p.verifiedFg,
-          p.verifiedBg,
-          p.verifiedBorder,
-          Icons.verified_outlined,
-        ),
-      CaseStatus.flagged => (
-          p.flaggedFg,
-          p.flaggedBg,
-          p.flaggedBorder,
-          Icons.flag_outlined,
-        ),
-      CaseStatus.submittedToOfficer => (
-          p.infoFg,
-          p.infoBg,
-          p.infoBorder,
-          Icons.send_outlined,
-        ),
-      CaseStatus.returnedForEdit => (
-          p.pendingFg,
-          p.pendingBg,
-          p.pendingBorder,
-          Icons.reply_outlined,
-        ),
-      CaseStatus.pending => (
-          p.pendingFg,
-          p.pendingBg,
-          p.pendingBorder,
-          Icons.schedule_outlined,
-        ),
+    final (Color fg, Color bg, String text) = switch (status) {
+      CaseStatus.verified => (p.successFg, p.successBg, 'အတည်ပြုပြီး'),
+      CaseStatus.flagged => (p.dangerFg, p.dangerBg, 'ကွဲလွဲချက်ရှိ'),
+      CaseStatus.submittedToOfficer => (p.accent, p.accentSoft, 'တင်ပြပြီး'),
+      CaseStatus.returnedForEdit => (p.warningFg, p.warningBg, 'ပြင်ဆင်ရန်'),
+      CaseStatus.pending => (p.warningFg, p.warningBg, 'စိစစ်ဆဲ'),
     };
 
     return Container(
-      padding: const EdgeInsets.symmetric(horizontal: 8, vertical: 4),
+      padding: const EdgeInsets.symmetric(horizontal: 8, vertical: 3),
       decoration: BoxDecoration(
         color: bg,
-        borderRadius: BorderRadius.circular(4),
-        border: Border.all(color: border, width: 1),
+        borderRadius: BorderRadius.circular(999),
       ),
       child: Row(
         mainAxisSize: MainAxisSize.min,
         children: [
-          Icon(icon, size: 14, color: fg),
-          const SizedBox(width: 5),
-          Flexible(
-            child: Text(
-              status.label,
-              overflow: TextOverflow.ellipsis,
-              style: TextStyle(
-                color: fg,
-                fontSize: 12,
-                height: 1.3,
-                fontWeight: FontWeight.w700,
-              ),
+          Container(
+            width: 6,
+            height: 6,
+            decoration: BoxDecoration(color: fg, shape: BoxShape.circle),
+          ),
+          const SizedBox(width: 6),
+          Text(
+            text,
+            style: TextStyle(
+              color: fg,
+              fontSize: 12,
+              fontWeight: FontWeight.w500,
+              height: 1.3,
             ),
           ),
         ],

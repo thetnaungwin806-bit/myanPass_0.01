@@ -8,7 +8,6 @@ void main() {
   runApp(const MyanPassApp());
 }
 
-/// Root application widget for the MyanPass Clerk Portal (စာရေးလုပ်ငန်းခွင်).
 class MyanPassApp extends StatefulWidget {
   const MyanPassApp({super.key});
 
@@ -31,7 +30,7 @@ class _MyanPassAppState extends State<MyanPassApp> {
       valueListenable: _controller.themeMode,
       builder: (context, mode, _) {
         return MaterialApp(
-          title: 'MyanPass — စာရေးလုပ်ငန်းခွင် (Clerk Portal)',
+          title: 'MyanPass',
           debugShowCheckedModeBanner: false,
           theme: AppTheme.lightTheme,
           darkTheme: AppTheme.darkTheme,
