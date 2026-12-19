@@ -1,519 +1,440 @@
 import 'package:flutter/material.dart';
 
+import '../controllers/clerk_controller.dart';
 import '../models/citizen_case.dart';
+import '../models/clerk_models.dart';
 import '../theme/app_theme.dart';
 
-/// Screen for digitizing new government records via mock document scan/OCR
-/// auto-fill or manual Burmese/English form entry.
+/// Panel 4: မှတ်တမ်းအသစ်သွင်းရန် (Structured Intake & Forms with 4 sub-tabs).
 class DataEntryScreen extends StatefulWidget {
   const DataEntryScreen({
     super.key,
-    required this.existingCases,
-    required this.onSaveCase,
-    required this.onViewInChat,
+    required this.controller,
   });
 
-  final List<CitizenCase> existingCases;
-  final Future<CitizenCase> Function(CitizenCase newCase) onSaveCase;
-  final VoidCallback onViewInChat;
+  final ClerkAppController controller;
 
   @override
   State<DataEntryScreen> createState() => _DataEntryScreenState();
 }
 
-class _DataEntryScreenState extends State<DataEntryScreen> {
+class _DataEntryScreenState extends State<DataEntryScreen>
+    with SingleTickerProviderStateMixin {
+  late final TabController _tabController;
   final _formKey = GlobalKey<FormState>();
 
-  final _nameMmController = TextEditingController();
-  final _nameEnController = TextEditingController();
-  final _fatherNameController = TextEditingController();
-  final _nrcController = TextEditingController();
-  final _dobController = TextEditingController();
-  final _townshipController = TextEditingController();
-  final _householdIdController = TextEditingController();
+  final _nameMmCtrl = TextEditingController();
+  final _nameEnCtrl = TextEditingController();
+  final _fatherCtrl = TextEditingController();
+  final _motherCtrl = TextEditingController();
+  final _nrcCtrl = TextEditingController();
+  final _dobCtrl = TextEditingController();
+  final _townshipCtrl = TextEditingController();
+  final _professionCtrl = TextEditingController();
+  final _originCityCtrl = TextEditingController();
+  final _currentCityCtrl = TextEditingController();
+  final _hhSerialCtrl = TextEditingController();
+  final _eIdCtrl = TextEditingController();
 
-  DocumentType _documentType = DocumentType.nrc;
-  bool _isScanning = false;
   bool _isSaving = false;
-  String? _scanBanner;
+  String? _statusBanner;
+  bool _bannerIsWarning = false;
+
+  static const List<DocumentType> _tabDocTypes = [
+    DocumentType.nrc,
+    DocumentType.householdList,
+    DocumentType.householdList,
+    DocumentType.eIdCard,
+  ];
+
+  @override
+  void initState() {
+    super.initState();
+    _tabController = TabController(length: 4, vsync: this);
+    widget.controller.pendingIntakePrefill.addListener(_applyScanPrefill);
+    widget.controller.editingDraft.addListener(_applyDraftPrefill);
+    _applyScanPrefill();
+    _applyDraftPrefill();
+  }
+
+  void _applyScanPrefill() {
+    final data = widget.controller.pendingIntakePrefill.value;
+    if (data == null) return;
+    _nameMmCtrl.text = data.nameMm;
+    _nameEnCtrl.text = data.nameEn;
+    _fatherCtrl.text = data.fatherNameMm;
+    _motherCtrl.text = data.motherNameMm;
+    _nrcCtrl.text = data.nrc;
+    _dobCtrl.text = data.dob;
+    _townshipCtrl.text = data.township;
+    _professionCtrl.text = data.profession;
+    _originCityCtrl.text = data.originCity;
+    _currentCityCtrl.text = data.currentCity;
+    _hhSerialCtrl.text = data.householdSerial;
+    _eIdCtrl.text = data.eIdUid;
+    widget.controller.pendingIntakePrefill.value = null;
+  }
+
+  void _applyDraftPrefill() {
+    final d = widget.controller.editingDraft.value;
+    if (d == null) return;
+    _nameMmCtrl.text = d.nameMm;
+    _nameEnCtrl.text = d.nameEn;
+    _fatherCtrl.text = d.fatherNameMm;
+    _motherCtrl.text = d.motherNameMm;
+    _nrcCtrl.text = d.nrc;
+    _dobCtrl.text = d.dob;
+    _townshipCtrl.text = d.township;
+    _professionCtrl.text = d.profession;
+    _originCityCtrl.text = d.originCity;
+    _currentCityCtrl.text = d.currentCity;
+    _hhSerialCtrl.text = d.householdSerial;
+    _eIdCtrl.text = d.eIdUid;
+    widget.controller.editingDraft.value = null;
+  }
 
   @override
   void dispose() {
-    _nameMmController.dispose();
-    _nameEnController.dispose();
-    _fatherNameController.dispose();
-    _nrcController.dispose();
-    _dobController.dispose();
-    _townshipController.dispose();
-    _householdIdController.dispose();
+    widget.controller.pendingIntakePrefill.removeListener(_applyScanPrefill);
+    widget.controller.editingDraft.removeListener(_applyDraftPrefill);
+    _tabController.dispose();
+    _nameMmCtrl.dispose();
+    _nameEnCtrl.dispose();
+    _fatherCtrl.dispose();
+    _motherCtrl.dispose();
+    _nrcCtrl.dispose();
+    _dobCtrl.dispose();
+    _townshipCtrl.dispose();
+    _professionCtrl.dispose();
+    _originCityCtrl.dispose();
+    _currentCityCtrl.dispose();
+    _hhSerialCtrl.dispose();
+    _eIdCtrl.dispose();
     super.dispose();
   }
 
-  Future<void> _simulateOcrScan(DocumentType type) async {
-    setState(() {
-      _isScanning = true;
-      _documentType = type;
-      _scanBanner = null;
-    });
-
-    await Future<void>.delayed(const Duration(milliseconds: 650));
-    if (!mounted) return;
-
-    switch (type) {
-      case DocumentType.nrc:
-        _nameMmController.text = 'မောင်ကောင်းမြတ် (နမူနာ)';
-        _nameEnController.text = 'Maung Kaung Myat (Demo)';
-        _fatherNameController.text = 'ဦးမင်းသူ';
-        _nrcController.text = '12/MAYAKA(N)000912';
-        _dobController.text = '1997-04-12';
-        _townshipController.text = 'Mayangone, Yangon Region';
-        _householdIdController.text = 'HH-DEMO-31044';
-      case DocumentType.householdList:
-        _nameMmController.text = 'ဒေါ်မြတ်သီရိ (နမူနာ)';
-        _nameEnController.text = 'Daw Myat Thiri (Demo)';
-        _fatherNameController.text = 'ဦးတင်လှိုင်';
-        _nrcController.text = '9/CHANAYE(N)000681';
-        _dobController.text = '1986-09-25';
-        _townshipController.text = 'Chanayethazan, Mandalay';
-        _householdIdController.text = 'HH-DEMO-88210';
-      case DocumentType.passport:
-        _nameMmController.text = 'ကိုဇေယျာလင်း (နမူနာ)';
-        _nameEnController.text = 'Ko Zayar Lin (Demo)';
-        _fatherNameController.text = 'ဦးထွန်းနိုင်';
-        _nrcController.text = '12/HLAING(N)000319';
-        _dobController.text = '1995-01-19';
-        _townshipController.text = 'Hlaing, Yangon Region';
-        _householdIdController.text = 'HH-DEMO-44901';
-    }
-
-    setState(() {
-      _isScanning = false;
-      _scanBanner =
-          'OpenCV alignment & AI OCR extraction complete for ${type.displayName}. Review or edit fields below before saving.';
-    });
+  void _clearAll() {
+    _nameMmCtrl.clear();
+    _nameEnCtrl.clear();
+    _fatherCtrl.clear();
+    _motherCtrl.clear();
+    _nrcCtrl.clear();
+    _dobCtrl.clear();
+    _townshipCtrl.clear();
+    _professionCtrl.clear();
+    _originCityCtrl.clear();
+    _currentCityCtrl.clear();
+    _hhSerialCtrl.clear();
+    _eIdCtrl.clear();
   }
 
-  Future<void> _saveAndVerify() async {
-    if (!(_formKey.currentState?.validate() ?? false)) return;
-
-    setState(() => _isSaving = true);
-
-    final nrcText = _nrcController.text.trim();
-    final isDuplicateNrc = widget.existingCases.any(
-      (c) => c.extractedFields.any(
-        (f) => f.value.toLowerCase() == nrcText.toLowerCase(),
-      ),
+  void _saveDraft() {
+    final docType = _tabDocTypes[_tabController.index];
+    final draft = ClerkDraft(
+      id: 'DRF-${DateTime.now().millisecondsSinceEpoch % 100000}',
+      title: _nameMmCtrl.text.trim().isEmpty
+          ? 'မူကြမ်းအသစ် (${docType.shortLabel})'
+          : '${_nameMmCtrl.text.trim()} (${docType.shortLabel})',
+      documentType: docType,
+      nameMm: _nameMmCtrl.text.trim(),
+      nameEn: _nameEnCtrl.text.trim(),
+      fatherNameMm: _fatherCtrl.text.trim(),
+      motherNameMm: _motherCtrl.text.trim(),
+      nrc: _nrcCtrl.text.trim(),
+      dob: _dobCtrl.text.trim(),
+      township: _townshipCtrl.text.trim(),
+      profession: _professionCtrl.text.trim(),
+      originCity: _originCityCtrl.text.trim(),
+      currentCity: _currentCityCtrl.text.trim(),
+      householdSerial: _hhSerialCtrl.text.trim(),
+      eIdUid: _eIdCtrl.text.trim(),
+      note: 'မှတ်တမ်းအသစ်သွင်းရန် ဖောင်မှ သိမ်းဆည်းထားသည်။',
+      updatedAt: DateTime.now(),
     );
-
-    final nextNum = widget.existingCases.length + 1;
-    final caseId = 'MP-DEMO-2027-${nextNum.toString().padLeft(3, '0')}';
-
-    final status = isDuplicateNrc ? CaseStatus.flagged : CaseStatus.pending;
-    final aiSummary = isDuplicateNrc
-        ? 'AI Consistency Check flagged a duplicate NRC ($nrcText) matching an existing digitized record.'
-        : 'New ${_documentType.shortLabel} record digitized and queued for officer verification. No immediate NRC collisions detected.';
-
-    final newCase = CitizenCase(
-      caseId: caseId,
-      applicantNameMm: _nameMmController.text.trim(),
-      applicantNameEn: _nameEnController.text.trim(),
-      documentType: _documentType,
-      status: status,
-      submittedDate: DateTime.now(),
-      isDemoFixture: true,
-      aiSummary: aiSummary,
-      extractedFields: [
-        ExtractedField(
-          label: 'NRC Number',
-          value: nrcText,
-          confidence: 0.96,
-          isMismatch: isDuplicateNrc,
-          mismatchNote: isDuplicateNrc
-              ? 'Duplicate NRC detected against existing registry.'
-              : null,
-        ),
-        ExtractedField(
-          label: 'Full Name (MM)',
-          value: _nameMmController.text.trim(),
-          confidence: 0.95,
-        ),
-        ExtractedField(
-          label: 'Father Name (MM)',
-          value: _fatherNameController.text.trim(),
-          confidence: 0.94,
-        ),
-        ExtractedField(
-          label: 'Date of Birth',
-          value: _dobController.text.trim(),
-          confidence: 0.95,
-        ),
-        ExtractedField(
-          label: 'Township',
-          value: _townshipController.text.trim(),
-          confidence: 0.94,
-        ),
-        if (_householdIdController.text.trim().isNotEmpty)
-          ExtractedField(
-            label: 'Household ID (Form 66/6)',
-            value: _householdIdController.text.trim(),
-            confidence: 0.95,
-          ),
-      ],
-      familyMembers: [
-        FamilyMember(
-          id: 'FM-NEW-$nextNum',
-          nameMm: _fatherNameController.text.trim(),
-          nameEn: 'Father (Digitized Entry)',
-          nrc: 'Pending Link',
-          relationship: 'Father',
-        ),
-      ],
-    );
-
-    await widget.onSaveCase(newCase);
-    if (!mounted) return;
-
-    setState(() => _isSaving = false);
-
+    widget.controller.saveDraft(draft);
     ScaffoldMessenger.of(context).showSnackBar(
-      SnackBar(
-        content: Text(
-          'Saved $caseId (${status.label}). Now searchable in AI Chat & Review Queue.',
-        ),
-        action: SnackBarAction(
-          label: 'Ask AI',
-          onPressed: widget.onViewInChat,
-        ),
+      const SnackBar(
+        content: Text('မူကြမ်းကို Panel 8 သို့ သိမ်းဆည်းပြီးပါသည်။'),
         behavior: SnackBarBehavior.floating,
       ),
     );
+  }
 
-    _formKey.currentState?.reset();
-    _nameMmController.clear();
-    _nameEnController.clear();
-    _fatherNameController.clear();
-    _nrcController.clear();
-    _dobController.clear();
-    _townshipController.clear();
-    _householdIdController.clear();
-    setState(() => _scanBanner = null);
+  Future<void> _saveAndPrecheck() async {
+    if (!(_formKey.currentState?.validate() ?? false)) return;
+    setState(() {
+      _isSaving = true;
+      _statusBanner = null;
+    });
+
+    final saved = await widget.controller.createRecord(
+      applicantNameMm: _nameMmCtrl.text.trim(),
+      applicantNameEn: _nameEnCtrl.text.trim().isEmpty
+          ? _nameMmCtrl.text.trim()
+          : _nameEnCtrl.text.trim(),
+      fatherNameMm: _fatherCtrl.text.trim(),
+      nrc: _nrcCtrl.text.trim(),
+      dob: _dobCtrl.text.trim(),
+      township: _townshipCtrl.text.trim(),
+      documentType: _tabDocTypes[_tabController.index],
+      householdSerial: _hhSerialCtrl.text.trim(),
+      profession: _professionCtrl.text.trim().isEmpty
+          ? 'Unspecified'
+          : _professionCtrl.text.trim(),
+      currentCity: _currentCityCtrl.text.trim(),
+      originCity: _originCityCtrl.text.trim(),
+    );
+
+    if (!mounted) return;
+    setState(() {
+      _isSaving = false;
+      _bannerIsWarning = saved.status == CaseStatus.flagged;
+      _statusBanner = '${saved.caseId} — ${saved.aiSummary}';
+    });
+    _clearAll();
   }
 
   @override
   Widget build(BuildContext context) {
-    return SingleChildScrollView(
-      padding: const EdgeInsets.all(20),
-      child: Center(
-        child: ConstrainedBox(
-          constraints: const BoxConstraints(maxWidth: 880),
-          child: Column(
-            crossAxisAlignment: CrossAxisAlignment.start,
-            children: [
-              // Mode 1: Scan / Upload Document Dropzone
-              Card(
-                child: Padding(
-                  padding: const EdgeInsets.all(20),
-                  child: Column(
-                    crossAxisAlignment: CrossAxisAlignment.start,
-                    children: [
-                      Row(
-                        children: [
-                          const Icon(
-                            Icons.document_scanner_outlined,
-                            color: AppTheme.accentTeal,
-                          ),
-                          const SizedBox(width: 8),
-                          Expanded(
-                            child: Text(
-                              'Scan / Upload Document (OpenCV + AI OCR)',
-                              style: Theme.of(context)
-                                  .textTheme
-                                  .titleMedium
-                                  ?.copyWith(
-                                    fontWeight: FontWeight.w700,
-                                    color: AppTheme.primaryNavy,
-                                  ),
-                            ),
-                          ),
-                        ],
-                      ),
-                      const SizedBox(height: 6),
-                      const Text(
-                        'Upload a scanned NRC, Household List (Form 66/6), or Passport to auto-fill Burmese & English fields.',
-                        style: TextStyle(
-                          fontSize: 13,
-                          color: AppTheme.textSecondary,
-                        ),
-                      ),
-                      const SizedBox(height: 16),
-                      Container(
-                        width: double.infinity,
-                        padding: const EdgeInsets.all(20),
-                        decoration: BoxDecoration(
-                          color: AppTheme.surfaceSubtle,
-                          borderRadius: BorderRadius.circular(12),
-                          border: Border.all(
-                            color: AppTheme.accentTeal.withValues(alpha: 0.45),
-                            width: 1.5,
-                          ),
-                        ),
-                        child: Column(
-                          children: [
-                            if (_isScanning) ...[
-                              const CircularProgressIndicator(
-                                color: AppTheme.accentTeal,
-                              ),
-                              const SizedBox(height: 12),
-                              const Text(
-                                'Running OpenCV deskew & AI OCR extraction...',
-                                style: TextStyle(
-                                  fontWeight: FontWeight.w600,
-                                  color: AppTheme.primaryNavy,
-                                ),
-                              ),
-                            ] else ...[
-                              const Icon(
-                                Icons.cloud_upload_outlined,
-                                size: 36,
-                                color: AppTheme.primaryNavy,
-                              ),
-                              const SizedBox(height: 8),
-                              const Text(
-                                'Choose a demo document scan to simulate OCR auto-fill:',
-                                style: TextStyle(
-                                  fontSize: 13.5,
-                                  fontWeight: FontWeight.w600,
-                                  color: AppTheme.textPrimary,
-                                ),
-                              ),
-                              const SizedBox(height: 12),
-                              Wrap(
-                                spacing: 10,
-                                runSpacing: 10,
-                                alignment: WrapAlignment.center,
-                                children: [
-                                  OutlinedButton.icon(
-                                    onPressed: () =>
-                                        _simulateOcrScan(DocumentType.nrc),
-                                    icon: const Icon(Icons.badge_outlined, size: 18),
-                                    label: const Text('Scan Demo NRC'),
-                                  ),
-                                  OutlinedButton.icon(
-                                    onPressed: () => _simulateOcrScan(
-                                      DocumentType.householdList,
-                                    ),
-                                    icon: const Icon(
-                                      Icons.family_restroom_outlined,
-                                      size: 18,
-                                    ),
-                                    label: const Text('Scan Demo Form 66/6'),
-                                  ),
-                                  OutlinedButton.icon(
-                                    onPressed: () => _simulateOcrScan(
-                                      DocumentType.passport,
-                                    ),
-                                    icon: const Icon(Icons.book_outlined, size: 18),
-                                    label: const Text('Scan Demo Passport'),
-                                  ),
-                                ],
-                              ),
-                            ],
-                          ],
-                        ),
-                      ),
-                      if (_scanBanner != null) ...[
-                        const SizedBox(height: 12),
-                        Container(
-                          width: double.infinity,
-                          padding: const EdgeInsets.all(12),
-                          decoration: BoxDecoration(
-                            color: AppTheme.verifiedBg,
-                            borderRadius: BorderRadius.circular(8),
-                            border: Border.all(color: AppTheme.verifiedBorder),
-                          ),
-                          child: Row(
-                            children: [
-                              const Icon(
-                                Icons.check_circle_outline,
-                                color: AppTheme.verifiedFg,
-                                size: 18,
-                              ),
-                              const SizedBox(width: 8),
-                              Expanded(
-                                child: Text(
-                                  _scanBanner!,
-                                  style: const TextStyle(
-                                    fontSize: 13,
-                                    fontWeight: FontWeight.w500,
-                                    color: AppTheme.verifiedFg,
-                                  ),
-                                ),
-                              ),
-                            ],
-                          ),
-                        ),
-                      ],
-                    ],
-                  ),
-                ),
-              ),
-              const SizedBox(height: 20),
+    final p = context.palette;
 
-              // Mode 2: Manual Entry Form
-              Card(
-                child: Padding(
-                  padding: const EdgeInsets.all(20),
-                  child: Form(
-                    key: _formKey,
-                    child: Column(
-                      crossAxisAlignment: CrossAxisAlignment.start,
-                      children: [
-                        Text(
-                          'Record Details (Burmese / English)',
-                          style:
-                              Theme.of(context).textTheme.titleMedium?.copyWith(
-                                    fontWeight: FontWeight.w700,
-                                    color: AppTheme.primaryNavy,
-                                  ),
-                        ),
-                        const SizedBox(height: 16),
-                        DropdownButtonFormField<DocumentType>(
-                          initialValue: _documentType,
-                          isExpanded: true,
-                          decoration: const InputDecoration(
-                            labelText: 'Document Type',
-                          ),
-                          items: DocumentType.values
-                              .map(
-                                (t) => DropdownMenuItem(
-                                  value: t,
-                                  child: Text(
-                                    t.displayName,
-                                    overflow: TextOverflow.ellipsis,
+    return Column(
+      children: [
+        Container(
+          color: Theme.of(context).colorScheme.surface,
+          child: TabBar(
+            controller: _tabController,
+            isScrollable: true,
+            tabAlignment: TabAlignment.start,
+            tabs: const [
+              Tab(text: 'နိုင်-၄ / မှတ်ပုံတင် (NRC)'),
+              Tab(text: 'ပုံစံ ၆၆/၆ (Household)'),
+              Tab(text: 'မွေး/သေ/ပြောင်းရွှေ့'),
+              Tab(text: 'e-ID UID ချိတ်ဆက်မှု'),
+            ],
+          ),
+        ),
+        Expanded(
+          child: ListView(
+            padding: const EdgeInsets.all(20),
+            children: [
+              Center(
+                child: ConstrainedBox(
+                  constraints: const BoxConstraints(maxWidth: 920),
+                  child: Card(
+                    child: Padding(
+                      padding: const EdgeInsets.all(20),
+                      child: Form(
+                        key: _formKey,
+                        child: Column(
+                          crossAxisAlignment: CrossAxisAlignment.start,
+                          children: [
+                            Text(
+                              'တရားဝင် မှတ်တမ်းသွင်းယူရန် ပုံစံ (Official Intake Form)',
+                              style: Theme.of(context).textTheme.titleMedium,
+                            ),
+                            const SizedBox(height: 4),
+                            Text(
+                              'စမ်းသပ်နမူနာဒေတာများသာ ထည့်သွင်းပါ။ NRC ဥပမာ - 12/MRK(N)123456',
+                              style: TextStyle(
+                                fontSize: 13.5,
+                                color: p.textSecondary,
+                              ),
+                            ),
+                            if (_statusBanner != null) ...[
+                              const SizedBox(height: 14),
+                              Container(
+                                width: double.infinity,
+                                padding: const EdgeInsets.all(12),
+                                decoration: BoxDecoration(
+                                  color: _bannerIsWarning
+                                      ? p.flaggedBg
+                                      : p.verifiedBg,
+                                  borderRadius: BorderRadius.circular(6),
+                                  border: Border.all(
+                                    color: _bannerIsWarning
+                                        ? p.flaggedBorder
+                                        : p.verifiedBorder,
                                   ),
                                 ),
-                              )
-                              .toList(),
-                          onChanged: (val) {
-                            if (val != null) {
-                              setState(() => _documentType = val);
-                            }
-                          },
-                        ),
-                        const SizedBox(height: 14),
-                        LayoutBuilder(
-                          builder: (context, constraints) {
-                            final isTwoColumn = constraints.maxWidth >= 600;
-                            return Column(
+                                child: Text(
+                                  _statusBanner!,
+                                  style: TextStyle(
+                                    fontSize: 13.5,
+                                    fontWeight: FontWeight.w600,
+                                    color: _bannerIsWarning
+                                        ? p.flaggedFg
+                                        : p.verifiedFg,
+                                  ),
+                                ),
+                              ),
+                            ],
+                            const SizedBox(height: 18),
+                            LayoutBuilder(
+                              builder: (context, constraints) {
+                                final twoCol = constraints.maxWidth >= 600;
+                                return Column(
+                                  children: [
+                                    _FormPair(
+                                      twoColumn: twoCol,
+                                      first: TextFormField(
+                                        controller: _nameMmCtrl,
+                                        decoration: const InputDecoration(
+                                          labelText: 'အမည် (မြန်မာ) *',
+                                        ),
+                                        validator: (v) =>
+                                            (v == null || v.trim().isEmpty)
+                                                ? 'ဖြည့်သွင်းရန် လိုအပ်ပါသည်'
+                                                : null,
+                                      ),
+                                      second: TextFormField(
+                                        controller: _nameEnCtrl,
+                                        decoration: const InputDecoration(
+                                          labelText: 'အမည် (အင်္ဂလိပ်)',
+                                        ),
+                                      ),
+                                    ),
+                                    const SizedBox(height: 16),
+                                    _FormPair(
+                                      twoColumn: twoCol,
+                                      first: TextFormField(
+                                        controller: _fatherCtrl,
+                                        decoration: const InputDecoration(
+                                          labelText: 'အဘအမည် (မြန်မာ) *',
+                                        ),
+                                        validator: (v) =>
+                                            (v == null || v.trim().isEmpty)
+                                                ? 'ဖြည့်သွင်းရန် လိုအပ်ပါသည်'
+                                                : null,
+                                      ),
+                                      second: TextFormField(
+                                        controller: _motherCtrl,
+                                        decoration: const InputDecoration(
+                                          labelText: 'အမိအမည် (မြန်မာ)',
+                                        ),
+                                      ),
+                                    ),
+                                    const SizedBox(height: 16),
+                                    _FormPair(
+                                      twoColumn: twoCol,
+                                      first: TextFormField(
+                                        controller: _nrcCtrl,
+                                        decoration: const InputDecoration(
+                                          labelText: 'NRC နံပါတ် *',
+                                          hintText: '12/MRK(N)123456',
+                                        ),
+                                        validator: (v) =>
+                                            (v == null || v.trim().isEmpty)
+                                                ? 'ဖြည့်သွင်းရန် လိုအပ်ပါသည်'
+                                                : null,
+                                      ),
+                                      second: TextFormField(
+                                        controller: _dobCtrl,
+                                        decoration: const InputDecoration(
+                                          labelText: 'မွေးသက္ကရာဇ် (YYYY-MM-DD) *',
+                                          hintText: '1994-05-18',
+                                        ),
+                                        validator: (v) =>
+                                            (v == null || v.trim().isEmpty)
+                                                ? 'ဖြည့်သွင်းရန် လိုအပ်ပါသည်'
+                                                : null,
+                                      ),
+                                    ),
+                                    const SizedBox(height: 16),
+                                    _FormPair(
+                                      twoColumn: twoCol,
+                                      first: TextFormField(
+                                        controller: _townshipCtrl,
+                                        decoration: const InputDecoration(
+                                          labelText: 'မြို့နယ် *',
+                                        ),
+                                        validator: (v) =>
+                                            (v == null || v.trim().isEmpty)
+                                                ? 'ဖြည့်သွင်းရန် လိုအပ်ပါသည်'
+                                                : null,
+                                      ),
+                                      second: TextFormField(
+                                        controller: _professionCtrl,
+                                        decoration: const InputDecoration(
+                                          labelText: 'အလုပ်အကိုင် (Profession)',
+                                        ),
+                                      ),
+                                    ),
+                                    const SizedBox(height: 16),
+                                    _FormPair(
+                                      twoColumn: twoCol,
+                                      first: TextFormField(
+                                        controller: _originCityCtrl,
+                                        decoration: const InputDecoration(
+                                          labelText: 'ဇာတိမြို့ (Origin City)',
+                                        ),
+                                      ),
+                                      second: TextFormField(
+                                        controller: _currentCityCtrl,
+                                        decoration: const InputDecoration(
+                                          labelText: 'လက်ရှိနေရပ်မြို့ (Current City)',
+                                        ),
+                                      ),
+                                    ),
+                                    const SizedBox(height: 16),
+                                    _FormPair(
+                                      twoColumn: twoCol,
+                                      first: TextFormField(
+                                        controller: _hhSerialCtrl,
+                                        decoration: const InputDecoration(
+                                          labelText: 'အိမ်ထောင်စုအမှတ်စဉ် (Form 66/6)',
+                                          hintText: 'HH-DEMO-1001',
+                                        ),
+                                      ),
+                                      second: TextFormField(
+                                        controller: _eIdCtrl,
+                                        decoration: const InputDecoration(
+                                          labelText: 'e-ID Smart Card UID',
+                                          hintText: 'MM-UID-2027-0001',
+                                        ),
+                                      ),
+                                    ),
+                                  ],
+                                );
+                              },
+                            ),
+                            const SizedBox(height: 22),
+                            Wrap(
+                              spacing: 12,
+                              runSpacing: 10,
+                              alignment: WrapAlignment.end,
                               children: [
-                                _ResponsiveFieldPair(
-                                  isTwoColumn: isTwoColumn,
-                                  first: TextFormField(
-                                    controller: _nameMmController,
-                                    decoration: const InputDecoration(
-                                      labelText: 'Applicant Name (Burmese)',
-                                      hintText: 'ဥပမာ - မောင်မောင်ဇော်',
-                                    ),
-                                    validator: (v) =>
-                                        (v == null || v.trim().isEmpty)
-                                            ? 'Required'
-                                            : null,
+                                OutlinedButton.icon(
+                                  onPressed: _isSaving ? null : _saveDraft,
+                                  icon: const Icon(
+                                    Icons.bookmark_add_outlined,
+                                    size: 18,
                                   ),
-                                  second: TextFormField(
-                                    controller: _nameEnController,
-                                    decoration: const InputDecoration(
-                                      labelText: 'Applicant Name (English)',
-                                      hintText: 'e.g. Maung Maung Zaw',
-                                    ),
-                                    validator: (v) =>
-                                        (v == null || v.trim().isEmpty)
-                                            ? 'Required'
-                                            : null,
-                                  ),
+                                  label: const Text('မူကြမ်းသိမ်းမည် (Save Draft)'),
                                 ),
-                                const SizedBox(height: 14),
-                                _ResponsiveFieldPair(
-                                  isTwoColumn: isTwoColumn,
-                                  first: TextFormField(
-                                    controller: _fatherNameController,
-                                    decoration: const InputDecoration(
-                                      labelText: "Father's Name (MM)",
-                                      hintText: 'ဥပမာ - ဦးကျော်ဝင်း',
-                                    ),
-                                    validator: (v) =>
-                                        (v == null || v.trim().isEmpty)
-                                            ? 'Required'
-                                            : null,
-                                  ),
-                                  second: TextFormField(
-                                    controller: _nrcController,
-                                    decoration: const InputDecoration(
-                                      labelText: 'NRC Number',
-                                      hintText: '12/MAYAKA(N)000912',
-                                    ),
-                                    validator: (v) =>
-                                        (v == null || v.trim().isEmpty)
-                                            ? 'Required'
-                                            : null,
-                                  ),
-                                ),
-                                const SizedBox(height: 14),
-                                _ResponsiveFieldPair(
-                                  isTwoColumn: isTwoColumn,
-                                  first: TextFormField(
-                                    controller: _dobController,
-                                    decoration: const InputDecoration(
-                                      labelText: 'Date of Birth (YYYY-MM-DD)',
-                                      hintText: '1997-04-12',
-                                    ),
-                                    validator: (v) =>
-                                        (v == null || v.trim().isEmpty)
-                                            ? 'Required'
-                                            : null,
-                                  ),
-                                  second: TextFormField(
-                                    controller: _townshipController,
-                                    decoration: const InputDecoration(
-                                      labelText: 'Township / Region',
-                                      hintText: 'Mayangone, Yangon Region',
-                                    ),
-                                    validator: (v) =>
-                                        (v == null || v.trim().isEmpty)
-                                            ? 'Required'
-                                            : null,
+                                FilledButton.icon(
+                                  onPressed: _isSaving ? null : _saveAndPrecheck,
+                                  icon: _isSaving
+                                      ? const SizedBox(
+                                          width: 16,
+                                          height: 16,
+                                          child: CircularProgressIndicator(
+                                            strokeWidth: 2,
+                                          ),
+                                        )
+                                      : const Icon(
+                                          Icons.fact_check_outlined,
+                                          size: 18,
+                                        ),
+                                  label: const Text(
+                                    'AI ကြိုတင်စစ်ပြီး သိမ်းမည်',
                                   ),
                                 ),
                               ],
-                            );
-                          },
+                            ),
+                          ],
                         ),
-                        const SizedBox(height: 14),
-                        TextFormField(
-                          controller: _householdIdController,
-                          decoration: const InputDecoration(
-                            labelText: 'Household ID / Form 66/6 (Optional)',
-                            hintText: 'HH-DEMO-31044',
-                          ),
-                        ),
-                        const SizedBox(height: 20),
-                        Align(
-                          alignment: Alignment.centerRight,
-                          child: FilledButton.icon(
-                            onPressed: _isSaving ? null : _saveAndVerify,
-                            icon: _isSaving
-                                ? const SizedBox(
-                                    width: 16,
-                                    height: 16,
-                                    child: CircularProgressIndicator(
-                                      strokeWidth: 2,
-                                      color: Colors.white,
-                                    ),
-                                  )
-                                : const Icon(Icons.auto_awesome, size: 18),
-                            label: const Text('Save & Verify with AI'),
-                          ),
-                        ),
-                      ],
+                      ),
                     ),
                   ),
                 ),
@@ -521,25 +442,25 @@ class _DataEntryScreenState extends State<DataEntryScreen> {
             ],
           ),
         ),
-      ),
+      ],
     );
   }
 }
 
-class _ResponsiveFieldPair extends StatelessWidget {
-  const _ResponsiveFieldPair({
-    required this.isTwoColumn,
+class _FormPair extends StatelessWidget {
+  const _FormPair({
+    required this.twoColumn,
     required this.first,
     required this.second,
   });
 
-  final bool isTwoColumn;
+  final bool twoColumn;
   final Widget first;
   final Widget second;
 
   @override
   Widget build(BuildContext context) {
-    if (isTwoColumn) {
+    if (twoColumn) {
       return Row(
         crossAxisAlignment: CrossAxisAlignment.start,
         children: [
@@ -552,10 +473,9 @@ class _ResponsiveFieldPair extends StatelessWidget {
     return Column(
       children: [
         first,
-        const SizedBox(height: 14),
+        const SizedBox(height: 16),
         second,
       ],
     );
   }
 }
-

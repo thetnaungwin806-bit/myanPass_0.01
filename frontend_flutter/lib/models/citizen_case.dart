@@ -1,16 +1,20 @@
-/// Government document types supported by MyanPass.
+/// Government document types supported by the MyanPass Clerk Portal.
 enum DocumentType {
   nrc(
-    displayName: 'National Registration Card (NRC)',
+    displayName: 'နိုင်-၄ / မှတ်ပုံတင် (NRC)',
     shortLabel: 'NRC',
   ),
   householdList(
-    displayName: 'Household List (Form 66/6)',
+    displayName: 'အိမ်ထောင်စုစာရင်း (ပုံစံ ၆၆/၆)',
     shortLabel: 'Form 66/6',
   ),
   passport(
-    displayName: 'Myanmar Passport',
+    displayName: 'ပတ်စပို့ (Passport)',
     shortLabel: 'Passport',
+  ),
+  eIdCard(
+    displayName: 'e-ID Smart Card UID',
+    shortLabel: 'e-ID UID',
   );
 
   const DocumentType({
@@ -22,11 +26,13 @@ enum DocumentType {
   final String shortLabel;
 }
 
-/// Verification workflow states for a citizen digitization case.
+/// Clerk-facing verification and handoff statuses.
 enum CaseStatus {
-  verified(label: 'Verified'),
-  flagged(label: 'Flagged for Review'),
-  pending(label: 'Pending');
+  verified(label: 'အတည်ပြုပြီး (Verified)'),
+  flagged(label: 'ကွဲလွဲချက်ရှိ (Flagged)'),
+  pending(label: 'စိစစ်ဆဲ (Pending)'),
+  submittedToOfficer(label: 'အရာရှိထံတင်ပြပြီး (Submitted)'),
+  returnedForEdit(label: 'ပြန်လည်ပြင်ဆင်ရန် (Returned)');
 
   const CaseStatus({required this.label});
 
@@ -51,6 +57,22 @@ class ExtractedField {
   final double confidence;
   final bool isMismatch;
   final String? mismatchNote;
+
+  ExtractedField copyWith({
+    String? label,
+    String? value,
+    double? confidence,
+    bool? isMismatch,
+    String? mismatchNote,
+  }) {
+    return ExtractedField(
+      label: label ?? this.label,
+      value: value ?? this.value,
+      confidence: confidence ?? this.confidence,
+      isMismatch: isMismatch ?? this.isMismatch,
+      mismatchNote: mismatchNote ?? this.mismatchNote,
+    );
+  }
 
   factory ExtractedField.fromJson(Map<String, dynamic> json) {
     return ExtractedField(
@@ -135,9 +157,17 @@ class CitizenCase {
   final List<FamilyMember> familyMembers;
   final String aiSummary;
 
-  /// Always `true` for synthetic showcase fixtures; prevents confusion with
-  /// real citizen records.
+  /// Always `true` for synthetic showcase fixtures.
   final bool isDemoFixture;
+
+  /// Convenience getter to read a field value by keyword.
+  String fieldValue(String keyword, {String fallback = ''}) {
+    final lower = keyword.toLowerCase();
+    for (final f in extractedFields) {
+      if (f.label.toLowerCase().contains(lower)) return f.value;
+    }
+    return fallback;
+  }
 
   factory CitizenCase.fromJson(Map<String, dynamic> json) {
     final docStr = json['documentType'] as String? ?? 'nrc';
@@ -174,7 +204,6 @@ class CitizenCase {
     );
   }
 
-  /// Returns a copy of this case with updated verification fields.
   CitizenCase copyWith({
     String? caseId,
     String? applicantNameMm,

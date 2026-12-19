@@ -19,11 +19,11 @@ class NlQueryResult {
   final List<CitizenCase> matchedCases;
 }
 
-/// Abstract service contract for MyanPass case management and AI verification.
+/// Abstract service contract for MyanPass Clerk Portal operations.
 abstract class MyanPassApiService {
+  Future<bool> checkHealth();
   Future<List<CitizenCase>> fetchCases();
   Future<CitizenCase?> getCaseById(String caseId);
-  Future<CitizenCase> addCase(CitizenCase newCase);
   Future<CitizenCase> createRecord({
     required String applicantNameMm,
     required String applicantNameEn,
@@ -51,12 +51,12 @@ abstract class MyanPassApiService {
   });
 }
 
-/// HTTP client wired to the local FastAPI + SQLite backend (`http://127.0.0.1:8000`)
-/// with automatic graceful fallback to [MockApiService] if the server is offline.
+/// HTTP client wired to `http://127.0.0.1:8000` with fast timeout and
+/// automatic graceful fallback to [MockApiService] when offline.
 class HttpApiService implements MyanPassApiService {
   HttpApiService({
     this.baseUrl = 'http://127.0.0.1:8000',
-    this.timeout = const Duration(seconds: 3),
+    this.timeout = const Duration(milliseconds: 1200),
     MockApiService? fallback,
   }) : _fallback = fallback ?? MockApiService();
 
@@ -68,6 +68,18 @@ class HttpApiService implements MyanPassApiService {
         'Content-Type': 'application/json',
         'Accept': 'application/json',
       };
+
+  @override
+  Future<bool> checkHealth() async {
+    try {
+      final resp = await http
+          .get(Uri.parse('$baseUrl/health'), headers: _headers)
+          .timeout(timeout);
+      return resp.statusCode == 200;
+    } catch (_) {
+      return false;
+    }
+  }
 
   @override
   Future<List<CitizenCase>> fetchCases() async {
@@ -95,30 +107,6 @@ class HttpApiService implements MyanPassApiService {
   }
 
   @override
-  Future<CitizenCase> addCase(CitizenCase newCase) async {
-    String fatherName = 'Unspecified';
-    String nrc = 'Pending';
-    String dob = '1995-01-01';
-    String township = 'Yangon';
-    for (final f in newCase.extractedFields) {
-      final l = f.label.toLowerCase();
-      if (l.contains('father')) fatherName = f.value;
-      if (l.contains('nrc')) nrc = f.value;
-      if (l.contains('birth') || l.contains('dob')) dob = f.value;
-      if (l.contains('township')) township = f.value;
-    }
-    return createRecord(
-      applicantNameMm: newCase.applicantNameMm,
-      applicantNameEn: newCase.applicantNameEn,
-      fatherNameMm: fatherName,
-      nrc: nrc,
-      dob: dob,
-      township: township,
-      documentType: newCase.documentType,
-    );
-  }
-
-  @override
   Future<CitizenCase> createRecord({
     required String applicantNameMm,
     required String applicantNameEn,
@@ -132,6 +120,8 @@ class HttpApiService implements MyanPassApiService {
     String currentCity = '',
     String originCity = '',
   }) async {
+    final backendDocType =
+        documentType == DocumentType.eIdCard ? 'nrc' : documentType.name;
     try {
       final resp = await http
           .post(
@@ -144,7 +134,7 @@ class HttpApiService implements MyanPassApiService {
               'nrc': nrc,
               'dob': dob,
               'township': township,
-              'document_type': documentType.name,
+              'document_type': backendDocType,
               'household_serial': householdSerial,
               'profession': profession,
               'current_city': currentCity,
@@ -179,21 +169,26 @@ class HttpApiService implements MyanPassApiService {
     CaseStatus status, {
     String? note,
   }) async {
+    final backendStatus = (status == CaseStatus.submittedToOfficer ||
+            status == CaseStatus.returnedForEdit)
+        ? 'pending'
+        : status.name;
     try {
       final resp = await http
           .post(
             Uri.parse('$baseUrl/api/cases/$caseId/decision'),
             headers: _headers,
             body: jsonEncode({
-              'status': status.name,
+              'status': backendStatus,
               'note': note,
             }),
           )
           .timeout(timeout);
       if (resp.statusCode == 200) {
-        return CitizenCase.fromJson(
+        final parsed = CitizenCase.fromJson(
           jsonDecode(resp.body) as Map<String, dynamic>,
         );
+        return parsed.copyWith(status: status);
       }
     } catch (_) {}
     return _fallback.updateCaseStatus(caseId, status, note: note);
@@ -202,11 +197,11 @@ class HttpApiService implements MyanPassApiService {
   @override
   Future<NlQueryResult> naturalLanguageQuery(String query) async {
     final cases = await fetchCases();
-    final fallbackWithCases = MockApiService(
+    final local = MockApiService(
       simulatedLatency: Duration.zero,
       initialCasesOverride: cases,
     );
-    return fallbackWithCases.naturalLanguageQuery(query);
+    return local.naturalLanguageQuery(query);
   }
 
   @override
@@ -260,10 +255,10 @@ class HttpApiService implements MyanPassApiService {
   }
 }
 
-/// Offline in-memory mock implementation of [MyanPassApiService].
+/// Snappy offline in-memory mock implementation (`120–160ms` latency).
 class MockApiService implements MyanPassApiService {
   MockApiService({
-    this.simulatedLatency = const Duration(milliseconds: 350),
+    this.simulatedLatency = const Duration(milliseconds: 140),
     List<CitizenCase>? initialCasesOverride,
   }) : _cases = List<CitizenCase>.from(
           initialCasesOverride ?? DemoCases.initialCases,
@@ -271,6 +266,12 @@ class MockApiService implements MyanPassApiService {
 
   final Duration simulatedLatency;
   final List<CitizenCase> _cases;
+
+  @override
+  Future<bool> checkHealth() async {
+    await Future<void>.delayed(simulatedLatency);
+    return false;
+  }
 
   @override
   Future<List<CitizenCase>> fetchCases() async {
@@ -285,13 +286,6 @@ class MockApiService implements MyanPassApiService {
       if (item.caseId == caseId) return item;
     }
     return null;
-  }
-
-  @override
-  Future<CitizenCase> addCase(CitizenCase newCase) async {
-    await Future<void>.delayed(simulatedLatency);
-    _cases.insert(0, newCase);
-    return newCase;
   }
 
   @override
@@ -316,6 +310,9 @@ class MockApiService implements MyanPassApiService {
     );
     final nextNum = _cases.length + 1;
     final caseId = 'MP-DEMO-2027-${nextNum.toString().padLeft(3, '0')}';
+    final hh = (householdSerial != null && householdSerial.trim().isNotEmpty)
+        ? householdSerial.trim()
+        : 'HH-DEMO-10$nextNum';
     final newCase = CitizenCase(
       caseId: caseId,
       applicantNameMm: applicantNameMm,
@@ -325,15 +322,31 @@ class MockApiService implements MyanPassApiService {
       submittedDate: DateTime.now(),
       isDemoFixture: true,
       aiSummary: isDup
-          ? 'Offline AI check flagged duplicate NRC ($nrc).'
-          : 'New ${documentType.shortLabel} record saved locally and queued.',
+          ? 'AI ကြိုတင်စစ်ဆေးချက်: NRC ($nrc) သည် ရှိပြီးသားမှတ်တမ်းနှင့် ထပ်နေပါသည်။'
+          : '${documentType.shortLabel} မှတ်တမ်းအသစ်ကို အောင်မြင်စွာ သိမ်းဆည်းပြီး အရာရှိထံတင်ပြရန် အသင့်ဖြစ်ပါသည်။',
       extractedFields: [
         ExtractedField(
           label: 'NRC Number',
           value: nrc,
           confidence: 0.96,
           isMismatch: isDup,
-          mismatchNote: isDup ? 'Duplicate NRC detected in demo fixtures.' : null,
+          mismatchNote:
+              isDup ? 'Duplicate NRC detected in demo fixtures.' : null,
+        ),
+        ExtractedField(
+          label: 'Father Name (MM)',
+          value: fatherNameMm,
+          confidence: 0.95,
+        ),
+        ExtractedField(
+          label: 'Date of Birth',
+          value: dob,
+          confidence: 0.95,
+        ),
+        ExtractedField(
+          label: 'Township',
+          value: township,
+          confidence: 0.94,
         ),
         ExtractedField(
           label: 'Profession',
@@ -345,6 +358,11 @@ class MockApiService implements MyanPassApiService {
           value:
               '${currentCity.isEmpty ? township : currentCity} / ${originCity.isEmpty ? township : originCity}',
           confidence: 0.94,
+        ),
+        ExtractedField(
+          label: 'Household Serial',
+          value: hh,
+          confidence: 0.96,
         ),
       ],
       familyMembers: [
@@ -374,7 +392,7 @@ class MockApiService implements MyanPassApiService {
     }
     final existing = _cases[index];
     final updatedSummary = (note != null && note.trim().isNotEmpty)
-        ? '${existing.aiSummary}\nOfficer note: ${note.trim()}'
+        ? '${existing.aiSummary}\nစာရေးမှတ်ချက်: ${note.trim()}'
         : existing.aiSummary;
     final updated = existing.copyWith(
       status: status,
@@ -401,7 +419,7 @@ class MockApiService implements MyanPassApiService {
     if (normalized.isEmpty) {
       return NlQueryResult(
         query: query,
-        answer: 'Please enter a question about citizen cases or anomalies.',
+        answer: 'ရှာဖွေလိုသော NRC၊ အိမ်ထောင်စုအမှတ်စဉ် သို့မဟုတ် အမည်ကို ရိုက်ထည့်ပါ။',
         matchedCases: List<CitizenCase>.unmodifiable(_cases),
       );
     }
@@ -446,9 +464,8 @@ class MockApiService implements MyanPassApiService {
     }).toList();
 
     final summaryText = matched.isEmpty
-        ? 'No demo records matched "$query".'
-        : 'Found ${matched.length} matching '
-            '${matched.length == 1 ? 'record' : 'records'} for "$query".';
+        ? '"$query" နှင့် ကိုက်ညီသော နမူနာမှတ်တမ်း မတွေ့ပါ။'
+        : '"$query" အတွက် မှတ်တမ်း ${matched.length} ခု တွေ့ရှိပါသည်။';
 
     return NlQueryResult(
       query: query,
@@ -466,17 +483,30 @@ class MockApiService implements MyanPassApiService {
       dimension = 'profession';
     } else if (lower.contains('city') ||
         lower.contains('origin') ||
+        lower.contains('နေရပ်') ||
         lower.contains('မြို့')) {
       dimension = 'city';
     }
 
-    String badgeFor(String prof, String edu, String curr, String orig, String nrc) {
+    final degree = (lower.contains('2-degree') ||
+            lower.contains('2 degree') ||
+            prompt.contains('၂-ဆင့်'))
+        ? 2
+        : 1;
+
+    String badgeFor(
+      String prof,
+      String edu,
+      String curr,
+      String orig,
+      String nrc,
+    ) {
       if (dimension == 'profession') return '$prof • $edu';
-      if (dimension == 'city') return 'Lives: $curr • Origin: $orig';
+      if (dimension == 'city') return 'နေရပ်: $curr • ဇာတိ: $orig';
       return nrc;
     }
 
-    final nodes = [
+    final nodes = <HierarchyNode>[
       HierarchyNode(
         id: '1',
         nameMm: 'မောင်ဇော်လင်း (နမူနာ)',
@@ -488,7 +518,13 @@ class MockApiService implements MyanPassApiService {
         originCity: 'Taunggyi',
         education: 'B.E (Electrical Power)',
         dob: '1994-05-18',
-        badge: badgeFor('Electrical Engineer', 'B.E', 'Naypyitaw', 'Taunggyi', '12/MRK(N)123456'),
+        badge: badgeFor(
+          'Electrical Engineer',
+          'B.E',
+          'Naypyitaw',
+          'Taunggyi',
+          '12/MRK(N)123456',
+        ),
         isRoot: true,
       ),
       HierarchyNode(
@@ -502,7 +538,13 @@ class MockApiService implements MyanPassApiService {
         originCity: 'Kalaw',
         education: 'B.Ed',
         dob: '1965-03-10',
-        badge: badgeFor('Teacher', 'B.Ed', 'Taunggyi', 'Kalaw', '13/TAUNGGYI(N)000101'),
+        badge: badgeFor(
+          'Teacher',
+          'B.Ed',
+          'Taunggyi',
+          'Kalaw',
+          '13/TAUNGGYI(N)000101',
+        ),
       ),
       HierarchyNode(
         id: '3',
@@ -515,7 +557,13 @@ class MockApiService implements MyanPassApiService {
         originCity: 'Nyaungshwe',
         education: 'High School',
         dob: '1967-08-22',
-        badge: badgeFor('Housewife', 'High School', 'Taunggyi', 'Nyaungshwe', '13/TAUNGGYI(N)000102'),
+        badge: badgeFor(
+          'Housewife',
+          'High School',
+          'Taunggyi',
+          'Nyaungshwe',
+          '13/TAUNGGYI(N)000102',
+        ),
       ),
       HierarchyNode(
         id: '4',
@@ -528,28 +576,77 @@ class MockApiService implements MyanPassApiService {
         originCity: 'Mandalay',
         education: 'B.N.Sc',
         dob: '1996-01-14',
-        badge: badgeFor('Nurse', 'B.N.Sc', 'Naypyitaw', 'Mandalay', '9/MAHAMA(N)000450'),
+        badge: badgeFor(
+          'Nurse',
+          'B.N.Sc',
+          'Naypyitaw',
+          'Mandalay',
+          '9/MAHAMA(N)000450',
+        ),
       ),
+      if (degree >= 2)
+        HierarchyNode(
+          id: '5',
+          nameMm: 'ဦးဘတင် (နမူနာ)',
+          nameEn: 'U Ba Tin (Demo)',
+          nrc: '13/KALAW(N)000019',
+          degree: 2,
+          profession: 'Retired Farmer',
+          currentCity: 'Kalaw',
+          originCity: 'Kalaw',
+          education: 'Primary',
+          dob: '1940-11-02',
+          badge: badgeFor(
+            'Retired Farmer',
+            'Primary',
+            'Kalaw',
+            'Kalaw',
+            '13/KALAW(N)000019',
+          ),
+        ),
     ];
 
-    const edges = [
-      HierarchyEdge(fromId: '1', toId: '2', relationType: 'parent', degree: 1),
-      HierarchyEdge(fromId: '1', toId: '3', relationType: 'parent', degree: 1),
-      HierarchyEdge(fromId: '1', toId: '4', relationType: 'spouse', degree: 1),
+    final edges = <HierarchyEdge>[
+      const HierarchyEdge(
+        fromId: '1',
+        toId: '2',
+        relationType: 'parent',
+        degree: 1,
+      ),
+      const HierarchyEdge(
+        fromId: '1',
+        toId: '3',
+        relationType: 'parent',
+        degree: 1,
+      ),
+      const HierarchyEdge(
+        fromId: '1',
+        toId: '4',
+        relationType: 'spouse',
+        degree: 1,
+      ),
+      if (degree >= 2)
+        const HierarchyEdge(
+          fromId: '2',
+          toId: '5',
+          relationType: 'parent',
+          degree: 2,
+        ),
     ];
 
     final title = dimension == 'profession'
-        ? 'Profession & Occupation Hierarchy'
+        ? 'အလုပ်အကိုင်အလိုက် ဆက်နွှယ်မှု (Profession Hierarchy)'
         : dimension == 'city'
-            ? 'City & Origin Residence Hierarchy'
-            : 'Family Relation Hierarchy';
+            ? 'နေရပ်နှင့် ဇာတိမြို့အလိုက် ဇယား (City / Origin Hierarchy)'
+            : 'ဆွေစဉ်မျိုးဆက် ဇယား (Family Relation Tree)';
 
     return HierarchyResponse(
       found: true,
       dimension: dimension,
-      degree: 1,
+      degree: degree,
       title: title,
-      summary: 'Offline fallback $title for Maung Zaw Lin (12/MRK(N)123456).',
+      summary:
+          'HH-DEMO-1001 အိမ်ထောင်စုအတွက် $degree-ဆင့် $title (Offline Demo Data)။',
       nodes: nodes,
       edges: edges,
     );
@@ -570,7 +667,7 @@ class MockApiService implements MyanPassApiService {
       rootPersonNrc: nrc ?? '12/MRK(N)123456',
       householdSerial: householdSerial ?? 'HH-DEMO-1001',
       summary:
-          'Offline fallback $degree-degree cross-check completed with 1 legacy spelling variance.',
+          '$degree-ဆင့် တိုက်ဆိုင်စစ်ဆေးမှု ပြီးစီးပါသည်။ ကွဲလွဲချက် ၁ ခု တွေ့ရှိပါသည်။',
       flags: const [
         CrossCheckFlag(
           category: 'spelling_error',
@@ -578,9 +675,9 @@ class MockApiService implements MyanPassApiService {
           personName: 'ဦးဘတင် (U Ba Tin)',
           personNrc: '13/KALAW(N)000019',
           degree: 2,
-          title: 'Father Name Spelling Variance on HOUSEHOLDLIST',
+          title: 'အဘအမည် စာလုံးပေါင်း ကွဲလွဲမှု (Form 66/6)',
           detail:
-              "2-degree legacy Form 66/6 shows 'ဦးထွန်းဝင်း' vs 'ဦးထွန်း'.",
+              "၂-ဆင့် ပုံစံ ၆၆/၆ တွင် 'ဦးထွန်းဝင်း' ဟု တွေ့ရှိပြီး မှတ်တမ်းဟောင်းတွင် 'ဦးထွန်း' ဖြစ်နေပါသည်။",
         ),
       ],
     );

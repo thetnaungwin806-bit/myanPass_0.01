@@ -4,50 +4,75 @@ import 'package:flutter_test/flutter_test.dart';
 import 'package:frontend_flutter/main.dart';
 
 void main() {
-  testWidgets('Desktop viewport (>= 768px) renders sidebar and AI Chat home',
+  testWidgets(
+      'Desktop (1280x800) switches across all 8 Clerk panels and toggles Dark/Light mode',
       (WidgetTester tester) async {
-    tester.view.physicalSize = const Size(1200, 800);
+    tester.view.physicalSize = const Size(1280, 800);
     tester.view.devicePixelRatio = 1.0;
     addTearDown(tester.view.resetPhysicalSize);
 
     await tester.pumpWidget(const MyanPassApp());
     await tester.pumpAndSettle();
 
-    expect(find.text('MyanPass'), findsOneWidget);
-    expect(find.text('DEMO FIXTURES ONLY'), findsOneWidget);
+    // Verify Clerk header & NO Role Toggle
+    expect(
+      find.text('MyanPass — စာရေးလုပ်ငန်းခွင် (Clerk Portal)'),
+      findsOneWidget,
+    );
+    expect(find.text('DEMO FIXTURES'), findsOneWidget);
     expect(find.byType(BottomNavigationBar), findsNothing);
-    expect(find.text('AI Chat'), findsOneWidget);
-    expect(find.text('Add Record'), findsOneWidget);
-    expect(find.text('Review Queue'), findsOneWidget);
+
+    // Toggle Dark Mode and back to Light Mode
+    await tester.tap(find.byIcon(Icons.dark_mode_outlined));
+    await tester.pumpAndSettle();
+    expect(find.byIcon(Icons.light_mode_outlined), findsOneWidget);
+    await tester.tap(find.byIcon(Icons.light_mode_outlined));
+    await tester.pumpAndSettle();
+
+    // Cycle through all 8 panels
+    const panelLabels = [
+      'AI လက်ထောက်',
+      'စာရွက်စာတမ်း စကင်ဖတ်ရန်',
+      'မှတ်တမ်းအသစ်သွင်းရန်',
+      'ပြည်သူ့မှတ်တမ်း ရှာဖွေရန်',
+      'အိမ်ထောင်စု ဆက်နွှယ်မှု',
+      'ကွဲလွဲချက် စစ်ဆေးရန်',
+      'မူကြမ်းနှင့် အရာရှိထံ တင်ပြမှု',
+      'မူလစာမျက်နှာ',
+    ];
+    for (final label in panelLabels) {
+      final target = find.text(label, skipOffstage: false).first;
+      await tester.ensureVisible(target);
+      await tester.pumpAndSettle();
+      await tester.tap(target);
+      await tester.pumpAndSettle();
+    }
   });
 
-  testWidgets('Mobile viewport (< 768px) renders BottomNavigationBar without overflow',
+  testWidgets(
+      'Mobile (390x844) renders 4-tab BottomNavigationBar and 8-panel Drawer without overflow',
       (WidgetTester tester) async {
-    tester.view.physicalSize = const Size(375, 812);
+    tester.view.physicalSize = const Size(390, 844);
     tester.view.devicePixelRatio = 1.0;
     addTearDown(tester.view.resetPhysicalSize);
 
     await tester.pumpWidget(const MyanPassApp());
     await tester.pumpAndSettle();
 
-    expect(find.text('MyanPass'), findsOneWidget);
-    expect(find.text('DEMO ONLY'), findsOneWidget);
     expect(find.byType(BottomNavigationBar), findsOneWidget);
 
-    // Navigate to Add Record tab on mobile
-    await tester.tap(find.text('Add Record'));
+    // Open Drawer and confirm grouped sections exist
+    await tester.tap(find.byTooltip('Open navigation menu'));
     await tester.pumpAndSettle();
-    expect(find.text('Save & Verify with AI'), findsOneWidget);
+    expect(find.text('အပိုင်း ၁ — နေ့စဉ်လုပ်ငန်းခွင် (Daily)'), findsOneWidget);
+    expect(find.text('အပိုင်း ၂ — စိစစ်ရေးနှင့် ရှာဖွေရေး (Verify)'),
+        findsOneWidget);
+    expect(find.text('အပိုင်း ၃ — တင်ပြမှုနှင့် မှတ်တမ်း (Handoff)'),
+        findsOneWidget);
 
-    // Navigate to Review Queue tab and open a case in Mobile TabBar view
-    await tester.tap(find.text('Review Queue'));
+    // Jump to Pre-Check via Drawer
+    await tester.tap(find.text('ကွဲလွဲချက် စစ်ဆေးရန်').last);
     await tester.pumpAndSettle();
-    await tester.tap(find.text('MP-DEMO-2027-001'));
-    await tester.pumpAndSettle();
-
     expect(find.byType(TabBar), findsOneWidget);
-    expect(find.text('Document'), findsOneWidget);
-    expect(find.text('Extracted & Flags'), findsOneWidget);
-    expect(find.text('Family Tree'), findsOneWidget);
   });
 }

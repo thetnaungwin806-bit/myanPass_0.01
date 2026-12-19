@@ -1,428 +1,220 @@
 import 'package:flutter/material.dart';
 
-import '../models/citizen_case.dart';
+import '../controllers/clerk_controller.dart';
+import '../models/hierarchy_models.dart';
 import '../theme/app_theme.dart';
+import '../widgets/cross_check_card.dart';
+import '../widgets/hierarchy_diagram_card.dart';
 
-/// Visual card layout of the selected case's household members and
-/// parent–child lineage links, highlighting any missing lineage anomalies.
-class FamilyTreeScreen extends StatelessWidget {
+/// Panel 6: အိမ်ထောင်စု ဆက်နွှယ်မှု (Interactive Dynamic Hierarchy Explorer).
+class FamilyTreeScreen extends StatefulWidget {
   const FamilyTreeScreen({
     super.key,
-    required this.selectedCase,
-    required this.allCases,
-    required this.onSelectCase,
+    required this.controller,
   });
 
-  final CitizenCase selectedCase;
-  final List<CitizenCase> allCases;
-  final ValueChanged<CitizenCase> onSelectCase;
-
-  bool _isParentRole(String relationship) {
-    final lower = relationship.toLowerCase();
-    return lower.contains('father') ||
-        lower.contains('mother') ||
-        lower.contains('parent') ||
-        lower.contains('guardian');
-  }
+  final ClerkAppController controller;
 
   @override
-  Widget build(BuildContext context) {
-    final parents = selectedCase.familyMembers
-        .where((m) => _isParentRole(m.relationship))
-        .toList();
-    final others = selectedCase.familyMembers
-        .where((m) => !_isParentRole(m.relationship))
-        .toList();
-
-    final hasMissingLineage = selectedCase.familyMembers.isEmpty ||
-        selectedCase.extractedFields.any(
-          (f) =>
-              f.isMismatch &&
-              (f.label.toLowerCase().contains('lineage') ||
-                  (f.mismatchNote?.toLowerCase().contains('lineage') ?? false)),
-        );
-
-    return Column(
-      children: [
-        // Top Header & Case Selector
-        Container(
-          width: double.infinity,
-          padding: const EdgeInsets.symmetric(horizontal: 20, vertical: 14),
-          decoration: const BoxDecoration(
-            color: AppTheme.surfaceWhite,
-            border: Border(bottom: BorderSide(color: AppTheme.borderSlate)),
-          ),
-          child: Wrap(
-            spacing: 12,
-            runSpacing: 10,
-            crossAxisAlignment: WrapCrossAlignment.center,
-            alignment: WrapAlignment.spaceBetween,
-            children: [
-              Column(
-                crossAxisAlignment: CrossAxisAlignment.start,
-                children: [
-                  Text(
-                    'Household Lineage & Family Tree',
-                    style: Theme.of(context).textTheme.titleMedium?.copyWith(
-                          fontWeight: FontWeight.w700,
-                          color: AppTheme.primaryNavy,
-                        ),
-                  ),
-                  const Text(
-                    'Cross-referenced from Form 66/6 & NRC parent records',
-                    style: TextStyle(
-                      fontSize: 12.5,
-                      color: AppTheme.textSecondary,
-                    ),
-                  ),
-                ],
-              ),
-              SizedBox(
-                width: 320,
-                child: DropdownButtonFormField<String>(
-                  initialValue: selectedCase.caseId,
-                  isExpanded: true,
-                  decoration: const InputDecoration(
-                    labelText: 'Selected Case',
-                    isDense: true,
-                  ),
-                  items: allCases
-                      .map(
-                        (c) => DropdownMenuItem(
-                          value: c.caseId,
-                          child: Text(
-                            '${c.caseId} — ${c.applicantNameEn}',
-                            overflow: TextOverflow.ellipsis,
-                          ),
-                        ),
-                      )
-                      .toList(),
-                  onChanged: (caseId) {
-                    if (caseId == null) return;
-                    final match = allCases.firstWhere(
-                      (c) => c.caseId == caseId,
-                    );
-                    onSelectCase(match);
-                  },
-                ),
-              ),
-            ],
-          ),
-        ),
-
-        // Lineage Canvas
-        Expanded(
-          child: SingleChildScrollView(
-            padding: const EdgeInsets.all(24),
-            child: Center(
-              child: ConstrainedBox(
-                constraints: const BoxConstraints(maxWidth: 880),
-                child: Column(
-                  children: [
-                    if (hasMissingLineage) ...[
-                      _MissingLineageAlert(citizenCase: selectedCase),
-                      const SizedBox(height: 24),
-                    ],
-
-                    // Parent / Guardian Tier
-                    if (parents.isNotEmpty) ...[
-                      const _TierLabel(label: 'Parents / Household Head'),
-                      const SizedBox(height: 12),
-                      Wrap(
-                        spacing: 16,
-                        runSpacing: 16,
-                        alignment: WrapAlignment.center,
-                        children: parents
-                            .map((m) => _FamilyMemberCard(member: m))
-                            .toList(),
-                      ),
-                      const _VerticalConnector(),
-                    ],
-
-                    // Primary Applicant Node
-                    const _TierLabel(label: 'Primary Applicant'),
-                    const SizedBox(height: 12),
-                    _ApplicantLineageCard(citizenCase: selectedCase),
-
-                    // Spouse / Dependents Tier
-                    if (others.isNotEmpty) ...[
-                      const _VerticalConnector(),
-                      const _TierLabel(label: 'Spouse / Household Members'),
-                      const SizedBox(height: 12),
-                      Wrap(
-                        spacing: 16,
-                        runSpacing: 16,
-                        alignment: WrapAlignment.center,
-                        children: others
-                            .map((m) => _FamilyMemberCard(member: m))
-                            .toList(),
-                      ),
-                    ],
-                  ],
-                ),
-              ),
-            ),
-          ),
-        ),
-      ],
-    );
-  }
+  State<FamilyTreeScreen> createState() => _FamilyTreeScreenState();
 }
 
-class _MissingLineageAlert extends StatelessWidget {
-  const _MissingLineageAlert({required this.citizenCase});
+class _FamilyTreeScreenState extends State<FamilyTreeScreen> {
+  final TextEditingController _targetCtrl = TextEditingController();
+  String _dimension = 'family';
+  int _degree = 1;
+  bool _loading = false;
+  HierarchyResponse? _hierarchy;
+  CrossCheckResponse? _crossCheck;
 
-  final CitizenCase citizenCase;
+  @override
+  void initState() {
+    super.initState();
+    _targetCtrl.text = widget.controller.activeHierarchyTarget.value;
+    widget.controller.activeHierarchyTarget.addListener(_onExternalTarget);
+    _fetchHierarchy();
+  }
+
+  void _onExternalTarget() {
+    final next = widget.controller.activeHierarchyTarget.value;
+    if (_targetCtrl.text != next) {
+      _targetCtrl.text = next;
+      _fetchHierarchy();
+    }
+  }
+
+  @override
+  void dispose() {
+    widget.controller.activeHierarchyTarget.removeListener(_onExternalTarget);
+    _targetCtrl.dispose();
+    super.dispose();
+  }
+
+  Future<void> _fetchHierarchy() async {
+    setState(() {
+      _loading = true;
+      _crossCheck = null;
+    });
+    final dimWord = switch (_dimension) {
+      'profession' => 'profession hierarchy',
+      'city' => 'city hierarchy',
+      _ => 'relation hierarchy',
+    };
+    final prompt =
+        'Show $_degree-degree $dimWord for ${_targetCtrl.text.trim().isEmpty ? "HH-DEMO-1001" : _targetCtrl.text.trim()}';
+    final res = await widget.controller.apiService.nlHierarchy(prompt);
+    if (!mounted) return;
+    setState(() {
+      _hierarchy = res;
+      _loading = false;
+    });
+  }
+
+  Future<void> _runCrossCheck() async {
+    setState(() => _loading = true);
+    final raw = _targetCtrl.text.trim();
+    final isHh = raw.toUpperCase().startsWith('HH-');
+    final cc = await widget.controller.apiService.crossCheck(
+      nrc: isHh ? null : raw,
+      householdSerial: isHh ? raw : 'HH-DEMO-1001',
+      degree: _degree,
+    );
+    if (!mounted) return;
+    setState(() {
+      _crossCheck = cc;
+      _loading = false;
+    });
+  }
 
   @override
   Widget build(BuildContext context) {
-    return Container(
-      width: double.infinity,
-      padding: const EdgeInsets.all(16),
-      decoration: BoxDecoration(
-        color: AppTheme.flaggedBg,
-        borderRadius: BorderRadius.circular(12),
-        border: Border.all(color: AppTheme.flaggedBorder, width: 1.5),
-      ),
-      child: Row(
-        crossAxisAlignment: CrossAxisAlignment.start,
-        children: [
-          const Icon(
-            Icons.account_tree_outlined,
-            color: AppTheme.flaggedFg,
-            size: 24,
-          ),
-          const SizedBox(width: 12),
-          Expanded(
+    final p = context.palette;
+
+    return ListView(
+      padding: const EdgeInsets.all(20),
+      children: [
+        Text(
+          'အိမ်ထောင်စု ဆက်နွှယ်မှု (Hierarchy Explorer)',
+          style: Theme.of(context).textTheme.titleLarge,
+        ),
+        const SizedBox(height: 12),
+        Card(
+          child: Padding(
+            padding: const EdgeInsets.all(16),
             child: Column(
               crossAxisAlignment: CrossAxisAlignment.start,
               children: [
-                const Text(
-                  'Missing Family Lineage Link Detected',
-                  style: TextStyle(
-                    fontSize: 14.5,
-                    fontWeight: FontWeight.w700,
-                    color: AppTheme.flaggedFg,
-                  ),
+                Wrap(
+                  spacing: 12,
+                  runSpacing: 10,
+                  crossAxisAlignment: WrapCrossAlignment.center,
+                  children: [
+                    ConstrainedBox(
+                      constraints: const BoxConstraints(maxWidth: 320),
+                      child: TextField(
+                        controller: _targetCtrl,
+                        decoration: const InputDecoration(
+                          labelText: 'NRC သို့မဟုတ် အိမ်ထောင်စုအမှတ်စဉ်',
+                          hintText: 'HH-DEMO-1001 / 12/MRK(N)123456',
+                          isDense: true,
+                        ),
+                      ),
+                    ),
+                    FilledButton.icon(
+                      onPressed: _loading ? null : _fetchHierarchy,
+                      icon: const Icon(Icons.account_tree_outlined, size: 18),
+                      label: const Text('ဇယားဆွဲပြမည်'),
+                    ),
+                    OutlinedButton.icon(
+                      onPressed: _loading ? null : _runCrossCheck,
+                      icon: const Icon(Icons.fact_check_outlined, size: 18),
+                      label: const Text('ဤအိမ်ထောင်စုကို ကွဲလွဲချက်စစ်မည်'),
+                    ),
+                  ],
                 ),
-                const SizedBox(height: 4),
-                Text(
-                  citizenCase.aiSummary,
-                  style: const TextStyle(
-                    fontSize: 13,
-                    color: AppTheme.textPrimary,
-                  ),
+                const SizedBox(height: 12),
+                Wrap(
+                  spacing: 8,
+                  runSpacing: 8,
+                  crossAxisAlignment: WrapCrossAlignment.center,
+                  children: [
+                    Text(
+                      'အမျိုးအစား:',
+                      style: TextStyle(
+                        fontSize: 13.5,
+                        fontWeight: FontWeight.w700,
+                        color: p.textSecondary,
+                      ),
+                    ),
+                    ChoiceChip(
+                      label: const Text('ဆွေစဉ်မျိုးဆက် (Family)'),
+                      selected: _dimension == 'family',
+                      onSelected: (_) {
+                        setState(() => _dimension = 'family');
+                        _fetchHierarchy();
+                      },
+                    ),
+                    ChoiceChip(
+                      label: const Text('အလုပ်အကိုင် (Profession)'),
+                      selected: _dimension == 'profession',
+                      onSelected: (_) {
+                        setState(() => _dimension = 'profession');
+                        _fetchHierarchy();
+                      },
+                    ),
+                    ChoiceChip(
+                      label: const Text('နေရပ်မြို့ (City / Origin)'),
+                      selected: _dimension == 'city',
+                      onSelected: (_) {
+                        setState(() => _dimension = 'city');
+                        _fetchHierarchy();
+                      },
+                    ),
+                    const SizedBox(width: 8),
+                    Text(
+                      'အဆင့်:',
+                      style: TextStyle(
+                        fontSize: 13.5,
+                        fontWeight: FontWeight.w700,
+                        color: p.textSecondary,
+                      ),
+                    ),
+                    ChoiceChip(
+                      label: const Text('1-Degree (၁-ဆင့်)'),
+                      selected: _degree == 1,
+                      onSelected: (_) {
+                        setState(() => _degree = 1);
+                        _fetchHierarchy();
+                      },
+                    ),
+                    ChoiceChip(
+                      label: const Text('2-Degree (၂-ဆင့်)'),
+                      selected: _degree == 2,
+                      onSelected: (_) {
+                        setState(() => _degree = 2);
+                        _fetchHierarchy();
+                      },
+                    ),
+                  ],
                 ),
               ],
             ),
           ),
-        ],
-      ),
-    );
-  }
-}
-
-class _TierLabel extends StatelessWidget {
-  const _TierLabel({required this.label});
-
-  final String label;
-
-  @override
-  Widget build(BuildContext context) {
-    return Text(
-      label.toUpperCase(),
-      style: const TextStyle(
-        fontSize: 11,
-        fontWeight: FontWeight.w700,
-        letterSpacing: 1.0,
-        color: AppTheme.textSecondary,
-      ),
-    );
-  }
-}
-
-class _VerticalConnector extends StatelessWidget {
-  const _VerticalConnector();
-
-  @override
-  Widget build(BuildContext context) {
-    return Padding(
-      padding: const EdgeInsets.symmetric(vertical: 8),
-      child: Column(
-        children: [
-          Container(
-            width: 2,
-            height: 22,
-            color: AppTheme.accentTeal,
-          ),
-          const Icon(
-            Icons.arrow_drop_down,
-            color: AppTheme.accentTeal,
-            size: 22,
-          ),
-        ],
-      ),
-    );
-  }
-}
-
-class _ApplicantLineageCard extends StatelessWidget {
-  const _ApplicantLineageCard({required this.citizenCase});
-
-  final CitizenCase citizenCase;
-
-  @override
-  Widget build(BuildContext context) {
-    final badge =
-        AppTheme.statusBadgeStyle(citizenCase.status.label).buildBadge();
-
-    return Container(
-      width: 340,
-      padding: const EdgeInsets.all(18),
-      decoration: BoxDecoration(
-        color: AppTheme.surfaceWhite,
-        borderRadius: BorderRadius.circular(14),
-        border: Border.all(color: AppTheme.primaryNavy, width: 2),
-      ),
-      child: Column(
-        children: [
-          Row(
-            mainAxisAlignment: MainAxisAlignment.spaceBetween,
-            children: [
-              Text(
-                citizenCase.caseId,
-                style: const TextStyle(
-                  fontSize: 12,
-                  fontWeight: FontWeight.w700,
-                  color: AppTheme.primaryNavy,
-                ),
-              ),
-              badge,
-            ],
-          ),
-          const SizedBox(height: 12),
-          const CircleAvatar(
-            radius: 24,
-            backgroundColor: AppTheme.primaryNavy,
-            child: Icon(Icons.person, color: Colors.white),
-          ),
-          const SizedBox(height: 10),
-          Text(
-            citizenCase.applicantNameMm,
-            textAlign: TextAlign.center,
-            style: const TextStyle(
-              fontSize: 16,
-              fontWeight: FontWeight.w700,
-              color: AppTheme.textPrimary,
-            ),
-          ),
-          const SizedBox(height: 2),
-          Text(
-            citizenCase.applicantNameEn,
-            textAlign: TextAlign.center,
-            style: const TextStyle(
-              fontSize: 13,
-              color: AppTheme.textSecondary,
-            ),
-          ),
-          const SizedBox(height: 10),
-          Chip(
-            label: Text(citizenCase.documentType.displayName),
-            visualDensity: VisualDensity.compact,
-          ),
-        ],
-      ),
-    );
-  }
-}
-
-class _FamilyMemberCard extends StatelessWidget {
-  const _FamilyMemberCard({required this.member});
-
-  final FamilyMember member;
-
-  @override
-  Widget build(BuildContext context) {
-    return SizedBox(
-      width: 270,
-      child: Card(
-        child: Padding(
-          padding: const EdgeInsets.all(16),
-          child: Column(
-            crossAxisAlignment: CrossAxisAlignment.start,
-            children: [
-              Row(
-                children: [
-                  Container(
-                    padding: const EdgeInsets.symmetric(
-                      horizontal: 8,
-                      vertical: 4,
-                    ),
-                    decoration: BoxDecoration(
-                      color: AppTheme.verifiedBg,
-                      borderRadius: BorderRadius.circular(6),
-                    ),
-                    child: Text(
-                      member.relationship,
-                      style: const TextStyle(
-                        fontSize: 11,
-                        fontWeight: FontWeight.w700,
-                        color: AppTheme.verifiedFg,
-                      ),
-                    ),
-                  ),
-                  const Spacer(),
-                  Text(
-                    member.id,
-                    style: const TextStyle(
-                      fontSize: 11,
-                      color: AppTheme.textSecondary,
-                    ),
-                  ),
-                ],
-              ),
-              const SizedBox(height: 10),
-              Text(
-                member.nameMm,
-                style: const TextStyle(
-                  fontSize: 15,
-                  fontWeight: FontWeight.w700,
-                  color: AppTheme.textPrimary,
-                ),
-              ),
-              const SizedBox(height: 2),
-              Text(
-                member.nameEn,
-                style: const TextStyle(
-                  fontSize: 13,
-                  color: AppTheme.textSecondary,
-                ),
-              ),
-              const Divider(height: 18),
-              Row(
-                children: [
-                  const Icon(
-                    Icons.badge_outlined,
-                    size: 15,
-                    color: AppTheme.accentTeal,
-                  ),
-                  const SizedBox(width: 6),
-                  Expanded(
-                    child: Text(
-                      member.nrc,
-                      style: const TextStyle(
-                        fontSize: 12.5,
-                        fontWeight: FontWeight.w600,
-                        color: AppTheme.primaryNavy,
-                      ),
-                    ),
-                  ),
-                ],
-              ),
-            ],
-          ),
         ),
-      ),
+        const SizedBox(height: 16),
+        if (_loading)
+          const Padding(
+            padding: EdgeInsets.all(32),
+            child: Center(child: CircularProgressIndicator()),
+          )
+        else ...[
+          if (_hierarchy != null) HierarchyDiagramCard(response: _hierarchy!),
+          if (_crossCheck != null) ...[
+            const SizedBox(height: 16),
+            CrossCheckCard(response: _crossCheck!),
+          ],
+        ],
+      ],
     );
   }
 }

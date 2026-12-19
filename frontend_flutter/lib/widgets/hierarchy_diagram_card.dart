@@ -3,15 +3,17 @@ import 'package:flutter/material.dart';
 import '../models/hierarchy_models.dart';
 import '../theme/app_theme.dart';
 
-/// Interactive dynamic hierarchy diagram card rendered inside AI Chat bubbles
-/// for Family Relation, Profession, City/Origin, or attribute-based views.
+/// Theme-aware bordered hierarchy diagram card for Family, Profession,
+/// and City/Origin views. Uses flat colors & 1px borders for zero lag.
 class HierarchyDiagramCard extends StatelessWidget {
   const HierarchyDiagramCard({
     super.key,
     required this.response,
+    this.onInspectHousehold,
   });
 
   final HierarchyResponse response;
+  final VoidCallback? onInspectHousehold;
 
   IconData _dimensionIcon(String dim) {
     switch (dim) {
@@ -40,13 +42,16 @@ class HierarchyDiagramCard extends StatelessWidget {
 
   @override
   Widget build(BuildContext context) {
+    final p = context.palette;
+    final cs = Theme.of(context).colorScheme;
+
     if (!response.found || response.nodes.isEmpty) {
       return Card(
         child: Padding(
           padding: const EdgeInsets.all(14),
           child: Text(
             response.summary,
-            style: const TextStyle(color: AppTheme.textSecondary),
+            style: TextStyle(color: p.textSecondary),
           ),
         ),
       );
@@ -68,45 +73,56 @@ class HierarchyDiagramCard extends StatelessWidget {
             Row(
               children: [
                 Container(
-                  padding: const EdgeInsets.all(6),
+                  padding: const EdgeInsets.all(7),
                   decoration: BoxDecoration(
-                    color: AppTheme.verifiedBg,
-                    borderRadius: BorderRadius.circular(8),
+                    color: p.goldSoftBg,
+                    borderRadius: BorderRadius.circular(4),
+                    border: Border.all(color: p.goldAccent),
                   ),
                   child: Icon(
                     _dimensionIcon(response.dimension),
-                    size: 16,
-                    color: AppTheme.accentTeal,
+                    size: 18,
+                    color: cs.primary,
                   ),
                 ),
-                const SizedBox(width: 8),
+                const SizedBox(width: 10),
                 Expanded(
                   child: Text(
                     response.title,
-                    style: const TextStyle(
-                      fontSize: 14.5,
+                    style: TextStyle(
+                      fontSize: 15.5,
+                      height: 1.4,
                       fontWeight: FontWeight.w700,
-                      color: AppTheme.primaryNavy,
+                      color: p.textPrimary,
                     ),
                   ),
                 ),
-                Chip(
-                  label: Text('${response.degree}-Degree'),
-                  visualDensity: VisualDensity.compact,
+                const SizedBox(width: 8),
+                Container(
+                  padding:
+                      const EdgeInsets.symmetric(horizontal: 8, vertical: 4),
+                  decoration: BoxDecoration(
+                    color: p.subtleSurface,
+                    borderRadius: BorderRadius.circular(4),
+                    border: Border.all(color: p.border),
+                  ),
+                  child: Text(
+                    '${response.degree}-ဆင့်',
+                    style: TextStyle(
+                      fontSize: 12,
+                      fontWeight: FontWeight.w700,
+                      color: p.textPrimary,
+                    ),
+                  ),
                 ),
               ],
             ),
             const SizedBox(height: 6),
             Text(
               response.summary,
-              style: const TextStyle(
-                fontSize: 12.5,
-                color: AppTheme.textSecondary,
-              ),
+              style: TextStyle(fontSize: 13, color: p.textSecondary),
             ),
-            const Divider(height: 18),
-
-            // Root Node
+            const Divider(height: 20),
             Center(
               child: _HierarchyNodeTile(
                 node: root,
@@ -114,18 +130,15 @@ class HierarchyDiagramCard extends StatelessWidget {
                 isRoot: true,
               ),
             ),
-
-            // 1-Degree Tier
             if (degree1.isNotEmpty) ...[
-              const _TreeConnector(),
-              const Center(
+              _TreeConnector(color: p.goldAccent),
+              Center(
                 child: Text(
-                  '1-DEGREE CONNECTIONS',
+                  '၁-ဆင့် ဆက်နွှယ်သူများ (1-DEGREE)',
                   style: TextStyle(
-                    fontSize: 10.5,
+                    fontSize: 11,
                     fontWeight: FontWeight.w700,
-                    letterSpacing: 0.8,
-                    color: AppTheme.textSecondary,
+                    color: p.textSecondary,
                   ),
                 ),
               ),
@@ -144,18 +157,15 @@ class HierarchyDiagramCard extends StatelessWidget {
                     .toList(),
               ),
             ],
-
-            // 2-Degree Tier
             if (degree2.isNotEmpty) ...[
-              const _TreeConnector(),
-              const Center(
+              _TreeConnector(color: p.goldAccent),
+              Center(
                 child: Text(
-                  '2-DEGREE CONNECTIONS',
+                  '၂-ဆင့် ဆက်နွှယ်သူများ (2-DEGREE)',
                   style: TextStyle(
-                    fontSize: 10.5,
+                    fontSize: 11,
                     fontWeight: FontWeight.w700,
-                    letterSpacing: 0.8,
-                    color: AppTheme.textSecondary,
+                    color: p.textSecondary,
                   ),
                 ),
               ),
@@ -174,6 +184,17 @@ class HierarchyDiagramCard extends StatelessWidget {
                     .toList(),
               ),
             ],
+            if (onInspectHousehold != null) ...[
+              const SizedBox(height: 12),
+              Align(
+                alignment: Alignment.centerRight,
+                child: OutlinedButton.icon(
+                  onPressed: onInspectHousehold,
+                  icon: const Icon(Icons.fact_check_outlined, size: 16),
+                  label: const Text('ကွဲလွဲချက် စစ်ဆေးမည်'),
+                ),
+              ),
+            ],
           ],
         ),
       ),
@@ -182,7 +203,9 @@ class HierarchyDiagramCard extends StatelessWidget {
 }
 
 class _TreeConnector extends StatelessWidget {
-  const _TreeConnector();
+  const _TreeConnector({required this.color});
+
+  final Color color;
 
   @override
   Widget build(BuildContext context) {
@@ -191,8 +214,8 @@ class _TreeConnector extends StatelessWidget {
         padding: const EdgeInsets.symmetric(vertical: 4),
         child: Column(
           children: [
-            Container(width: 2, height: 14, color: AppTheme.accentTeal),
-            const Icon(Icons.arrow_drop_down, size: 18, color: AppTheme.accentTeal),
+            Container(width: 2, height: 14, color: color),
+            Icon(Icons.arrow_drop_down, size: 18, color: color),
           ],
         ),
       ),
@@ -213,15 +236,21 @@ class _HierarchyNodeTile extends StatelessWidget {
 
   @override
   Widget build(BuildContext context) {
+    final p = context.palette;
+    final cs = Theme.of(context).colorScheme;
+
+    final bg = isRoot ? p.sidebarBg : p.subtleSurface;
+    final fg = isRoot ? p.sidebarText : p.textPrimary;
+    final fgMuted = isRoot ? p.sidebarTextMuted : p.textSecondary;
+    final borderCol = isRoot ? p.goldAccent : p.border;
+
     return Container(
-      width: 240,
-      padding: const EdgeInsets.all(10),
+      width: 256,
+      padding: const EdgeInsets.all(12),
       decoration: BoxDecoration(
-        color: isRoot ? AppTheme.primaryNavy : AppTheme.surfaceSubtle,
-        borderRadius: BorderRadius.circular(10),
-        border: Border.all(
-          color: isRoot ? AppTheme.primaryNavy : AppTheme.borderSlate,
-        ),
+        color: bg,
+        borderRadius: BorderRadius.circular(6),
+        border: Border.all(color: borderCol, width: isRoot ? 1.5 : 1),
       ),
       child: Column(
         crossAxisAlignment: CrossAxisAlignment.start,
@@ -231,63 +260,60 @@ class _HierarchyNodeTile extends StatelessWidget {
               Container(
                 padding: const EdgeInsets.symmetric(horizontal: 6, vertical: 2),
                 decoration: BoxDecoration(
-                  color: isRoot ? AppTheme.accentTeal : AppTheme.verifiedBg,
+                  color: isRoot ? p.goldAccent : p.goldSoftBg,
                   borderRadius: BorderRadius.circular(4),
+                  border: Border.all(color: isRoot ? p.goldAccent : p.border),
                 ),
                 child: Text(
                   relationLabel,
                   style: TextStyle(
-                    fontSize: 10,
+                    fontSize: 10.5,
                     fontWeight: FontWeight.w700,
-                    color: isRoot ? Colors.white : AppTheme.verifiedFg,
+                    color: isRoot ? p.sidebarBg : p.textPrimary,
                   ),
                 ),
               ),
-              const Spacer(),
-              Text(
-                node.nrc,
-                style: TextStyle(
-                  fontSize: 10.5,
-                  color: isRoot ? Colors.white70 : AppTheme.textSecondary,
+              const SizedBox(width: 6),
+              Expanded(
+                child: Text(
+                  node.nrc,
+                  overflow: TextOverflow.ellipsis,
+                  textAlign: TextAlign.end,
+                  style: TextStyle(fontSize: 11, color: fgMuted),
                 ),
               ),
             ],
           ),
-          const SizedBox(height: 6),
+          const SizedBox(height: 8),
           Text(
             node.nameMm,
             style: TextStyle(
-              fontSize: 13.5,
+              fontSize: 14.5,
+              height: 1.4,
               fontWeight: FontWeight.w700,
-              color: isRoot ? Colors.white : AppTheme.textPrimary,
+              color: fg,
             ),
           ),
           Text(
             node.nameEn,
-            style: TextStyle(
-              fontSize: 12,
-              color: isRoot ? Colors.white70 : AppTheme.textSecondary,
-            ),
+            style: TextStyle(fontSize: 12.5, height: 1.35, color: fgMuted),
           ),
-          const SizedBox(height: 6),
+          const SizedBox(height: 8),
           Container(
             width: double.infinity,
-            padding: const EdgeInsets.symmetric(horizontal: 8, vertical: 4),
+            padding: const EdgeInsets.symmetric(horizontal: 8, vertical: 5),
             decoration: BoxDecoration(
-              color: isRoot
-                  ? Colors.white.withValues(alpha: 0.14)
-                  : AppTheme.surfaceWhite,
-              borderRadius: BorderRadius.circular(6),
-              border: Border.all(
-                color: isRoot ? Colors.white24 : AppTheme.borderSlate,
-              ),
+              color: isRoot ? p.sidebarActiveBg : cs.surface,
+              borderRadius: BorderRadius.circular(4),
+              border: Border.all(color: isRoot ? p.sidebarBorder : p.border),
             ),
             child: Text(
               node.badge,
               style: TextStyle(
-                fontSize: 11.5,
+                fontSize: 12,
+                height: 1.35,
                 fontWeight: FontWeight.w600,
-                color: isRoot ? Colors.white : AppTheme.primaryNavy,
+                color: fg,
               ),
             ),
           ),

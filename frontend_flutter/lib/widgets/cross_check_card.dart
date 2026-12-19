@@ -3,40 +3,33 @@ import 'package:flutter/material.dart';
 import '../models/hierarchy_models.dart';
 import '../theme/app_theme.dart';
 
-/// Displays multi-degree cross-document verification flags (Mismatch,
-/// Spelling Error, Possible Fraud Anomaly) directly inside AI Chat.
+/// Theme-aware multi-degree cross-document verification alert card.
 class CrossCheckCard extends StatelessWidget {
   const CrossCheckCard({
     super.key,
     required this.response,
+    this.onSaveDraft,
   });
 
   final CrossCheckResponse response;
+  final VoidCallback? onSaveDraft;
 
   String _categoryLabel(String category) {
     switch (category) {
       case 'fraud_anomaly':
-        return 'Possible Fraud';
+        return 'မသင်္ကာဖွယ် (Fraud)';
       case 'spelling_error':
-        return 'Spelling Variance';
+        return 'စာလုံးပေါင်းမှား';
       case 'mismatch':
       default:
-        return 'Mismatch';
+        return 'မကိုက်ညီမှု';
     }
-  }
-
-  Color _categoryFg(String category) {
-    if (category == 'spelling_error') return AppTheme.pendingFg;
-    return AppTheme.flaggedFg;
-  }
-
-  Color _categoryBg(String category) {
-    if (category == 'spelling_error') return AppTheme.pendingBg;
-    return AppTheme.flaggedBg;
   }
 
   @override
   Widget build(BuildContext context) {
+    final p = context.palette;
+
     return Card(
       child: Padding(
         padding: const EdgeInsets.all(14),
@@ -48,21 +41,17 @@ class CrossCheckCard extends StatelessWidget {
               runSpacing: 6,
               crossAxisAlignment: WrapCrossAlignment.center,
               children: [
-                const Icon(
-                  Icons.fact_check_outlined,
-                  size: 18,
-                  color: AppTheme.primaryNavy,
-                ),
+                Icon(Icons.fact_check_outlined, size: 18, color: p.textPrimary),
                 Text(
-                  '${response.degree}-Degree Cross-Check',
-                  style: const TextStyle(
-                    fontSize: 14.5,
+                  '${response.degree}-ဆင့် တိုက်ဆိုင်စစ်ဆေးချက်',
+                  style: TextStyle(
+                    fontSize: 15,
                     fontWeight: FontWeight.w700,
-                    color: AppTheme.primaryNavy,
+                    color: p.textPrimary,
                   ),
                 ),
                 Chip(
-                  label: Text('${response.checkedPersons} persons'),
+                  label: Text('${response.checkedPersons} ဦး စစ်ဆေးပြီး'),
                   visualDensity: VisualDensity.compact,
                 ),
                 if (response.householdSerial != null)
@@ -75,10 +64,7 @@ class CrossCheckCard extends StatelessWidget {
             const SizedBox(height: 6),
             Text(
               response.summary,
-              style: const TextStyle(
-                fontSize: 13,
-                color: AppTheme.textSecondary,
-              ),
+              style: TextStyle(fontSize: 13.5, color: p.textSecondary),
             ),
             const SizedBox(height: 10),
             if (response.flags.isEmpty)
@@ -86,25 +72,21 @@ class CrossCheckCard extends StatelessWidget {
                 width: double.infinity,
                 padding: const EdgeInsets.all(10),
                 decoration: BoxDecoration(
-                  color: AppTheme.verifiedBg,
-                  borderRadius: BorderRadius.circular(8),
-                  border: Border.all(color: AppTheme.verifiedBorder),
+                  color: p.verifiedBg,
+                  borderRadius: BorderRadius.circular(6),
+                  border: Border.all(color: p.verifiedBorder),
                 ),
-                child: const Row(
+                child: Row(
                   children: [
-                    Icon(
-                      Icons.verified_outlined,
-                      size: 16,
-                      color: AppTheme.verifiedFg,
-                    ),
-                    SizedBox(width: 8),
+                    Icon(Icons.verified_outlined, size: 16, color: p.verifiedFg),
+                    const SizedBox(width: 8),
                     Expanded(
                       child: Text(
-                        'All traversed records passed cross-document verification.',
+                        'ဆက်နွှယ်သူအားလုံး စာရွက်စာတမ်း ကိုက်ညီပါသည်။',
                         style: TextStyle(
-                          fontSize: 12.5,
+                          fontSize: 13,
                           fontWeight: FontWeight.w600,
-                          color: AppTheme.verifiedFg,
+                          color: p.verifiedFg,
                         ),
                       ),
                     ),
@@ -112,17 +94,20 @@ class CrossCheckCard extends StatelessWidget {
                 ),
               )
             else
-              ...response.flags.map(
-                (flag) => Container(
+              ...response.flags.map((flag) {
+                final isSpelling = flag.category == 'spelling_error';
+                final fg = isSpelling ? p.pendingFg : p.flaggedFg;
+                final bg = isSpelling ? p.pendingBg : p.flaggedBg;
+                final border = isSpelling ? p.pendingBorder : p.flaggedBorder;
+
+                return Container(
                   width: double.infinity,
                   margin: const EdgeInsets.only(bottom: 8),
                   padding: const EdgeInsets.all(10),
                   decoration: BoxDecoration(
-                    color: _categoryBg(flag.category).withValues(alpha: 0.65),
-                    borderRadius: BorderRadius.circular(8),
-                    border: Border.all(
-                      color: _categoryFg(flag.category).withValues(alpha: 0.35),
-                    ),
+                    color: bg,
+                    borderRadius: BorderRadius.circular(6),
+                    border: Border.all(color: border),
                   ),
                   child: Column(
                     crossAxisAlignment: CrossAxisAlignment.start,
@@ -138,15 +123,15 @@ class CrossCheckCard extends StatelessWidget {
                               vertical: 2,
                             ),
                             decoration: BoxDecoration(
-                              color: _categoryFg(flag.category),
+                              color: fg,
                               borderRadius: BorderRadius.circular(4),
                             ),
                             child: Text(
                               _categoryLabel(flag.category),
-                              style: const TextStyle(
+                              style: TextStyle(
                                 fontSize: 10.5,
                                 fontWeight: FontWeight.w700,
-                                color: Colors.white,
+                                color: Theme.of(context).colorScheme.surface,
                               ),
                             ),
                           ),
@@ -155,14 +140,14 @@ class CrossCheckCard extends StatelessWidget {
                             style: TextStyle(
                               fontSize: 13,
                               fontWeight: FontWeight.w700,
-                              color: _categoryFg(flag.category),
+                              color: fg,
                             ),
                           ),
                           Text(
-                            '(${flag.degree}-deg)',
-                            style: const TextStyle(
+                            '(${flag.degree}-ဆင့်)',
+                            style: TextStyle(
                               fontSize: 11.5,
-                              color: AppTheme.textSecondary,
+                              color: p.textSecondary,
                             ),
                           ),
                         ],
@@ -170,24 +155,35 @@ class CrossCheckCard extends StatelessWidget {
                       const SizedBox(height: 4),
                       Text(
                         '${flag.personName} • ${flag.personNrc}',
-                        style: const TextStyle(
-                          fontSize: 12,
+                        style: TextStyle(
+                          fontSize: 12.5,
                           fontWeight: FontWeight.w600,
-                          color: AppTheme.primaryNavy,
+                          color: p.textPrimary,
                         ),
                       ),
                       const SizedBox(height: 2),
                       Text(
                         flag.detail,
-                        style: const TextStyle(
+                        style: TextStyle(
                           fontSize: 12.5,
-                          color: AppTheme.textPrimary,
+                          color: p.textPrimary,
                         ),
                       ),
                     ],
                   ),
+                );
+              }),
+            if (onSaveDraft != null) ...[
+              const SizedBox(height: 6),
+              Align(
+                alignment: Alignment.centerRight,
+                child: OutlinedButton.icon(
+                  onPressed: onSaveDraft,
+                  icon: const Icon(Icons.bookmark_add_outlined, size: 16),
+                  label: const Text('မူကြမ်းအဖြစ်သိမ်းရန်'),
                 ),
               ),
+            ],
           ],
         ),
       ),
