@@ -143,9 +143,83 @@ class _CrossCheckScreenState extends State<CrossCheckScreen> {
                     final res = _result.value;
                     if (res == null) return const SizedBox.shrink();
 
+                    final activeFlags = res.flags
+                        .asMap()
+                        .entries
+                        .where((e) => !_fixedIndexes.contains(e.key))
+                        .map((e) => e.value)
+                        .toList();
+                    final riskScore = activeFlags.fold<int>(
+                      0,
+                      (sum, f) =>
+                          sum + (f.category == 'fraud_anomaly' ? 40 : (f.category == 'mismatch' ? 25 : 15)),
+                    ).clamp(0, 100);
+                    final severityLabel = riskScore >= 70
+                        ? 'CRITICAL'
+                        : riskScore >= 40
+                            ? 'HIGH'
+                            : riskScore >= 15
+                                ? 'MEDIUM'
+                                : 'LOW';
+                    final severityColor = riskScore >= 40
+                        ? p.dangerFg
+                        : riskScore >= 15
+                            ? p.warningFg
+                            : p.successFg;
+
                     return Column(
                       crossAxisAlignment: CrossAxisAlignment.start,
                       children: [
+                        // Risk Score & Severity Summary Strip
+                        Card(
+                          margin: const EdgeInsets.only(bottom: 14),
+                          child: Padding(
+                            padding: const EdgeInsets.symmetric(
+                              horizontal: 16,
+                              vertical: 12,
+                            ),
+                            child: Wrap(
+                              spacing: 10,
+                              runSpacing: 6,
+                              crossAxisAlignment: WrapCrossAlignment.center,
+                              children: [
+                                Text(
+                                  'Risk Score: $riskScore / 100',
+                                  style: const TextStyle(
+                                    fontSize: 14,
+                                    fontWeight: FontWeight.w600,
+                                  ),
+                                ),
+                                Container(
+                                  padding: const EdgeInsets.symmetric(
+                                    horizontal: 8,
+                                    vertical: 3,
+                                  ),
+                                  decoration: BoxDecoration(
+                                    color:
+                                        severityColor.withValues(alpha: 0.14),
+                                    borderRadius: BorderRadius.circular(999),
+                                  ),
+                                  child: Text(
+                                    severityLabel,
+                                    style: TextStyle(
+                                      fontSize: 11.5,
+                                      fontWeight: FontWeight.w700,
+                                      color: severityColor,
+                                    ),
+                                  ),
+                                ),
+                                Text(
+                                  '${res.checkedPersons} checked · ${res.degree}-Degree',
+                                  style: TextStyle(
+                                    fontSize: 12.5,
+                                    color: p.textSecondary,
+                                  ),
+                                ),
+                              ],
+                            ),
+                          ),
+                        ),
                         if (res.flags.isEmpty)
                           Card(
                             child: Padding(

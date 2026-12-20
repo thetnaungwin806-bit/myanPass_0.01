@@ -383,6 +383,35 @@ async def nl_hierarchy(payload: NlHierarchyRequest) -> dict[str, Any]:
             f"{root['name_en']} ({root['nrc']}) with {len(nodes)} connected nodes."
         )
 
+        def _specific_relation(raw_rel: str, target_person: dict[str, Any], deg: int) -> str:
+            name_mm = str(target_person.get("name_mm", ""))
+            is_female = name_mm.startswith(("ဒေါ်", "မ", "နန်း")) and not name_mm.startswith("မောင်")
+            if raw_rel == "parent":
+                if deg >= 2:
+                    return "Grandmother" if is_female else "Grandfather"
+                return "Mother" if is_female else "Father"
+            if raw_rel == "child":
+                return "Daughter" if is_female else "Son"
+            if raw_rel == "spouse":
+                return "Spouse"
+            if raw_rel == "sibling":
+                return "Sister" if is_female else "Brother"
+            return raw_rel.title()
+
+        specific_edges = []
+        for e in edges:
+            target = nodes_map.get(int(e["to_id"]), {})
+            specific_edges.append(
+                {
+                    **e,
+                    "relation_type": _specific_relation(
+                        str(e["relation_type"]),
+                        target,
+                        int(e["degree"]),
+                    ),
+                }
+            )
+
         return {
             "found": True,
             "dimension": parsed.dimension,
@@ -390,7 +419,7 @@ async def nl_hierarchy(payload: NlHierarchyRequest) -> dict[str, Any]:
             "title": title,
             "summary": summary,
             "nodes": nodes,
-            "edges": edges,
+            "edges": specific_edges,
         }
 
 

@@ -4,6 +4,7 @@ import 'package:http/http.dart' as http;
 
 import '../mock_data/demo_cases.dart';
 import '../models/citizen_case.dart';
+import '../models/graph_models.dart';
 import '../models/hierarchy_models.dart';
 
 class NlQueryResult {
@@ -46,13 +47,19 @@ abstract class MyanPassApiService {
     String? householdSerial,
     int degree = 1,
   });
+  Future<ProgressiveGraphNode?> fetchGraphNode(String personIdOrNrc);
+  Future<ExpandDirectionResponse> expandGraphDirection(
+    String personId,
+    String direction,
+  );
 }
 
-/// FastAPI HTTP service (`http://127.0.0.1:8000`) with 60s timeout for local
-/// Ollama/Qwen3 AI endpoints and instant `MockApiService` fallback when offline.
+/// Primary HTTP client targeting Spring Boot Core Gateway (`http://127.0.0.1:8080`)
+/// which proxies AI endpoints to FastAPI (`:8000`) with 60s timeout.
+/// Automatically falls back to [MockApiService] when servers are stopped.
 class HttpApiService implements MyanPassApiService {
   HttpApiService({
-    this.baseUrl = 'http://127.0.0.1:8000',
+    this.baseUrl = 'http://127.0.0.1:8080',
     this.healthTimeout = const Duration(milliseconds: 1200),
     this.crudTimeout = const Duration(seconds: 5),
     this.aiTimeout = const Duration(seconds: 60),
@@ -74,7 +81,7 @@ class HttpApiService implements MyanPassApiService {
   Future<bool> checkHealth() async {
     try {
       final resp = await http
-          .get(Uri.parse('$baseUrl/health'), headers: _headers)
+          .get(Uri.parse('$baseUrl/api/health'), headers: _headers)
           .timeout(healthTimeout);
       return resp.statusCode == 200;
     } catch (_) {
@@ -161,16 +168,12 @@ class HttpApiService implements MyanPassApiService {
     CaseStatus status, {
     String? note,
   }) async {
-    final backendStatus = (status == CaseStatus.submittedToOfficer ||
-            status == CaseStatus.returnedForEdit)
-        ? 'pending'
-        : status.name;
     try {
       final resp = await http
           .post(
-            Uri.parse('$baseUrl/api/cases/$caseId/decision'),
+            Uri.parse('$baseUrl/api/cases/$caseId/submit-officer'),
             headers: _headers,
-            body: jsonEncode({'status': backendStatus, 'note': note}),
+            body: jsonEncode({'note': note ?? ''}),
           )
           .timeout(crudTimeout);
       if (resp.statusCode == 200) {
@@ -239,6 +242,44 @@ class HttpApiService implements MyanPassApiService {
       householdSerial: householdSerial,
       degree: degree,
     );
+  }
+
+  @override
+  Future<ProgressiveGraphNode?> fetchGraphNode(String personIdOrNrc) async {
+    try {
+      final encoded = Uri.encodeComponent(personIdOrNrc.trim());
+      final resp = await http
+          .get(Uri.parse('$baseUrl/api/graph/node/$encoded'), headers: _headers)
+          .timeout(crudTimeout);
+      if (resp.statusCode == 200) {
+        return ProgressiveGraphNode.fromJson(
+          jsonDecode(resp.body) as Map<String, dynamic>,
+        );
+      }
+    } catch (_) {}
+    return _fallback.fetchGraphNode(personIdOrNrc);
+  }
+
+  @override
+  Future<ExpandDirectionResponse> expandGraphDirection(
+    String personId,
+    String direction,
+  ) async {
+    try {
+      final encoded = Uri.encodeComponent(personId.trim());
+      final resp = await http
+          .get(
+            Uri.parse('$baseUrl/api/graph/node/$encoded/expand?direction=$direction'),
+            headers: _headers,
+          )
+          .timeout(crudTimeout);
+      if (resp.statusCode == 200) {
+        return ExpandDirectionResponse.fromJson(
+          jsonDecode(resp.body) as Map<String, dynamic>,
+        );
+      }
+    } catch (_) {}
+    return _fallback.expandGraphDirection(personId, direction);
   }
 }
 
@@ -461,6 +502,45 @@ class MockApiService implements MyanPassApiService {
         dob: '1996-01-14',
         badge: tagFor('Nurse', 'Naypyitaw', '9/MAHAMA(N)000450'),
       ),
+      HierarchyNode(
+        id: '6',
+        nameMm: 'မောင်ထက်အောင်',
+        nameEn: 'Maung Htet Aung',
+        nrc: '12/MRK(N)000901',
+        degree: 1,
+        profession: 'Student',
+        currentCity: 'Naypyitaw',
+        originCity: 'Naypyitaw',
+        education: 'Grade 10',
+        dob: '2016-04-12',
+        badge: tagFor('Student', 'Naypyitaw', '12/MRK(N)000901'),
+      ),
+      HierarchyNode(
+        id: '7',
+        nameMm: 'မဆုမြတ်နိုး',
+        nameEn: 'Ma Su Myat Noe',
+        nrc: '12/MRK(N)000902',
+        degree: 1,
+        profession: 'Student',
+        currentCity: 'Naypyitaw',
+        originCity: 'Naypyitaw',
+        education: 'Grade 6',
+        dob: '2019-09-03',
+        badge: tagFor('Student', 'Naypyitaw', '12/MRK(N)000902'),
+      ),
+      HierarchyNode(
+        id: '8',
+        nameMm: 'ကိုမင်းခန့်',
+        nameEn: 'Ko Min Khant',
+        nrc: '13/TAUNGGYI(N)000511',
+        degree: 1,
+        profession: 'Civil Engineer',
+        currentCity: 'Yangon',
+        originCity: 'Taunggyi',
+        education: 'B.E',
+        dob: '1992-07-21',
+        badge: tagFor('Civil Engineer', 'Yangon', '13/TAUNGGYI(N)000511'),
+      ),
       if (degree >= 2)
         HierarchyNode(
           id: '5',
@@ -494,6 +574,24 @@ class MockApiService implements MyanPassApiService {
         fromId: '1',
         toId: '4',
         relationType: 'Spouse',
+        degree: 1,
+      ),
+      const HierarchyEdge(
+        fromId: '1',
+        toId: '6',
+        relationType: 'Son',
+        degree: 1,
+      ),
+      const HierarchyEdge(
+        fromId: '1',
+        toId: '7',
+        relationType: 'Daughter',
+        degree: 1,
+      ),
+      const HierarchyEdge(
+        fromId: '1',
+        toId: '8',
+        relationType: 'Brother',
         degree: 1,
       ),
       if (degree >= 2)
@@ -546,6 +644,194 @@ class MockApiService implements MyanPassApiService {
           detail: "'ဦးထွန်းဝင်း' vs 'ဦးထွန်း'",
         ),
       ],
+    );
+  }
+
+  static const List<ProgressiveGraphNode> _mockGraphNodes = [
+    // HH-102 (Primary 4-way expand demo)
+    ProgressiveGraphNode(
+      id: 'P-102-1',
+      nameEn: 'U Kyaw Zin',
+      nameMm: 'ဦးကျော်ဇင်',
+      gender: 'M',
+      nrc: '12/TaMaNa(N)142856',
+      hasNrc: true,
+      dob: '1986-04-10',
+      profession: 'Merchant',
+      originCity: 'Yangon',
+      currentCity: 'Mandalay',
+      roleInHousehold: 'Head',
+      householdSerial: 'HH-102',
+      householdTownship: 'Mahaaungmye',
+      householdRegion: 'Mandalay Region',
+      hasUp: true,
+      hasDown: true,
+      hasLeft: true,
+      hasRight: true,
+    ),
+    ProgressiveGraphNode(
+      id: 'P-102-2',
+      nameEn: 'Daw Mya Mya',
+      nameMm: 'ဒေါ်မြမြ',
+      gender: 'F',
+      nrc: '9/MaHaMa(N)084210',
+      hasNrc: true,
+      dob: '1989-11-05',
+      profession: 'Teacher',
+      originCity: 'Mandalay',
+      currentCity: 'Mandalay',
+      roleInHousehold: 'Spouse',
+      householdSerial: 'HH-102',
+      householdTownship: 'Mahaaungmye',
+      householdRegion: 'Mandalay Region',
+      hasDown: true,
+      hasLeft: true,
+    ),
+    ProgressiveGraphNode(
+      id: 'P-102-3',
+      nameEn: 'Maung Min Khant',
+      nameMm: 'မောင်မင်းခန့်',
+      gender: 'M',
+      nrc: null,
+      hasNrc: false,
+      dob: '2018-08-14',
+      profession: 'Student',
+      originCity: 'Mandalay',
+      currentCity: 'Mandalay',
+      roleInHousehold: 'Son',
+      householdSerial: 'HH-102',
+      householdTownship: 'Mahaaungmye',
+      householdRegion: 'Mandalay Region',
+      hasUp: true,
+    ),
+    ProgressiveGraphNode(
+      id: 'P-102-4',
+      nameEn: 'Ma Hnin Wutyi',
+      nameMm: 'မနှင်းဝတ်ရည်',
+      gender: 'F',
+      nrc: null,
+      hasNrc: false,
+      dob: '2015-03-27',
+      profession: 'Student',
+      originCity: 'Mandalay',
+      currentCity: 'Mandalay',
+      roleInHousehold: 'Daughter',
+      householdSerial: 'HH-102',
+      householdTownship: 'Mahaaungmye',
+      householdRegion: 'Mandalay Region',
+      hasUp: true,
+    ),
+    // HH-101 (Cross-household linked parents & brother)
+    ProgressiveGraphNode(
+      id: 'P-101-1',
+      nameEn: 'U Aung Min',
+      nameMm: 'ဦးအောင်မင်း',
+      gender: 'M',
+      nrc: '12/TaMaNa(N)023110',
+      hasNrc: true,
+      dob: '1958-01-19',
+      profession: 'Retired Engineer',
+      originCity: 'Yangon',
+      currentCity: 'Yangon',
+      roleInHousehold: 'Head',
+      householdSerial: 'HH-101',
+      householdTownship: 'Tamwe',
+      householdRegion: 'Yangon Region',
+      hasDown: true,
+      hasLeft: true,
+    ),
+    ProgressiveGraphNode(
+      id: 'P-101-2',
+      nameEn: 'Daw Khin Lay',
+      nameMm: 'ဒေါ်ခင်လေး',
+      gender: 'F',
+      nrc: '12/TaMaNa(N)023111',
+      hasNrc: true,
+      dob: '1960-06-22',
+      profession: 'Housewife',
+      originCity: 'Bago',
+      currentCity: 'Yangon',
+      roleInHousehold: 'Spouse',
+      householdSerial: 'HH-101',
+      householdTownship: 'Tamwe',
+      householdRegion: 'Yangon Region',
+      hasDown: true,
+      hasLeft: true,
+    ),
+    ProgressiveGraphNode(
+      id: 'P-101-3',
+      nameEn: 'U Htet Aung',
+      nameMm: 'ဦးထက်အောင်',
+      gender: 'M',
+      nrc: '12/TaMaNa(N)142900',
+      hasNrc: true,
+      dob: '1990-02-14',
+      profession: 'Accountant',
+      originCity: 'Yangon',
+      currentCity: 'Yangon',
+      roleInHousehold: 'Brother',
+      householdSerial: 'HH-101',
+      householdTownship: 'Tamwe',
+      householdRegion: 'Yangon Region',
+      hasRight: true,
+    ),
+  ];
+
+  static const List<ProgressiveGraphEdge> _mockGraphEdges = [
+    ProgressiveGraphEdge(sourceId: 'P-102-1', targetId: 'P-101-1', relationType: 'FATHER', direction: 'UP'),
+    ProgressiveGraphEdge(sourceId: 'P-102-1', targetId: 'P-101-2', relationType: 'MOTHER', direction: 'UP'),
+    ProgressiveGraphEdge(sourceId: 'P-102-1', targetId: 'P-102-2', relationType: 'SPOUSE', direction: 'LEFT'),
+    ProgressiveGraphEdge(sourceId: 'P-102-1', targetId: 'P-102-3', relationType: 'SON', direction: 'DOWN'),
+    ProgressiveGraphEdge(sourceId: 'P-102-1', targetId: 'P-102-4', relationType: 'DAUGHTER', direction: 'DOWN'),
+    ProgressiveGraphEdge(sourceId: 'P-102-1', targetId: 'P-101-3', relationType: 'BROTHER', direction: 'RIGHT'),
+    ProgressiveGraphEdge(sourceId: 'P-102-2', targetId: 'P-102-1', relationType: 'SPOUSE', direction: 'LEFT'),
+    ProgressiveGraphEdge(sourceId: 'P-102-2', targetId: 'P-102-3', relationType: 'SON', direction: 'DOWN'),
+    ProgressiveGraphEdge(sourceId: 'P-102-2', targetId: 'P-102-4', relationType: 'DAUGHTER', direction: 'DOWN'),
+    ProgressiveGraphEdge(sourceId: 'P-102-3', targetId: 'P-102-1', relationType: 'FATHER', direction: 'UP'),
+    ProgressiveGraphEdge(sourceId: 'P-102-4', targetId: 'P-102-1', relationType: 'FATHER', direction: 'UP'),
+    ProgressiveGraphEdge(sourceId: 'P-101-1', targetId: 'P-101-2', relationType: 'SPOUSE', direction: 'LEFT'),
+    ProgressiveGraphEdge(sourceId: 'P-101-2', targetId: 'P-101-1', relationType: 'SPOUSE', direction: 'LEFT'),
+    ProgressiveGraphEdge(sourceId: 'P-101-1', targetId: 'P-102-1', relationType: 'SON', direction: 'DOWN'),
+    ProgressiveGraphEdge(sourceId: 'P-101-2', targetId: 'P-102-1', relationType: 'SON', direction: 'DOWN'),
+    ProgressiveGraphEdge(sourceId: 'P-101-3', targetId: 'P-102-1', relationType: 'BROTHER', direction: 'RIGHT'),
+  ];
+
+  @override
+  Future<ProgressiveGraphNode?> fetchGraphNode(String personIdOrNrc) async {
+    await Future<void>.delayed(simulatedLatency);
+    final q = personIdOrNrc.trim().toLowerCase();
+    for (final n in _mockGraphNodes) {
+      if (n.id.toLowerCase() == q ||
+          (n.nrc?.toLowerCase() == q) ||
+          n.householdSerial.toLowerCase() == q ||
+          n.nameEn.toLowerCase().contains(q)) {
+        return n;
+      }
+    }
+    return _mockGraphNodes.first;
+  }
+
+  @override
+  Future<ExpandDirectionResponse> expandGraphDirection(
+    String personId,
+    String direction,
+  ) async {
+    await Future<void>.delayed(simulatedLatency);
+    final dir = direction.toUpperCase();
+    final matchedEdges = _mockGraphEdges
+        .where((e) => e.sourceId == personId && e.direction == dir)
+        .toList();
+    final nodeMap = {for (final n in _mockGraphNodes) n.id: n};
+    final matchedNodes = matchedEdges
+        .map((e) => nodeMap[e.targetId])
+        .whereType<ProgressiveGraphNode>()
+        .toList();
+
+    return ExpandDirectionResponse(
+      sourceId: personId,
+      direction: dir,
+      nodes: matchedNodes,
+      edges: matchedEdges,
     );
   }
 }

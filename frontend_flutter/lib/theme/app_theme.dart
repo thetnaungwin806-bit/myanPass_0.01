@@ -173,6 +173,14 @@ class AppTheme {
       outlineVariant: p.border,
     );
 
+    const myanmarFontFallback = <String>[
+      'Noto Sans Myanmar',
+      'Myanmar Text',
+      'Padauk',
+      'Pyidaungsu',
+      'Myanmar Sangam MN',
+    ];
+
     return ThemeData(
       useMaterial3: true,
       brightness: brightness,
@@ -185,39 +193,46 @@ class AppTheme {
           height: 1.4,
           fontWeight: FontWeight.w600,
           color: p.textPrimary,
+          fontFamilyFallback: myanmarFontFallback,
         ),
         titleLarge: TextStyle(
           fontSize: 18,
           height: 1.4,
           fontWeight: FontWeight.w600,
           color: p.textPrimary,
+          fontFamilyFallback: myanmarFontFallback,
         ),
         titleMedium: TextStyle(
           fontSize: 16,
           height: 1.45,
           fontWeight: FontWeight.w600,
           color: p.textPrimary,
+          fontFamilyFallback: myanmarFontFallback,
         ),
         titleSmall: TextStyle(
           fontSize: 14.5,
           height: 1.45,
           fontWeight: FontWeight.w600,
           color: p.textPrimary,
+          fontFamilyFallback: myanmarFontFallback,
         ),
         bodyLarge: TextStyle(
           fontSize: 15.5,
           height: 1.5,
           color: p.textPrimary,
+          fontFamilyFallback: myanmarFontFallback,
         ),
         bodyMedium: TextStyle(
           fontSize: 14.5,
           height: 1.5,
           color: p.textPrimary,
+          fontFamilyFallback: myanmarFontFallback,
         ),
         bodySmall: TextStyle(
           fontSize: 13,
           height: 1.45,
           color: p.textSecondary,
+          fontFamilyFallback: myanmarFontFallback,
         ),
       ),
       cardTheme: CardThemeData(

@@ -163,6 +163,48 @@ def seed_database(db_path: Path = DB_PATH, force: bool = False) -> None:
             "Kalaw",
             "Kalaw",
         )
+        p_son = add_person(
+            "HH-DEMO-1001",
+            "မောင်ထက်အောင် (နမူနာ)",
+            "Maung Htet Aung (Demo)",
+            "ဦးဇော်လင်း",
+            "U Zaw Lin",
+            "12/MRK(N)000901",
+            "2016-04-12",
+            "Student",
+            "Grade 10",
+            "Naypyitaw",
+            "Naypyitaw",
+            "Zabuthiri",
+        )
+        p_daughter = add_person(
+            "HH-DEMO-1001",
+            "မဆုမြတ်နိုး (နမူနာ)",
+            "Ma Su Myat Noe (Demo)",
+            "ဦးဇော်လင်း",
+            "U Zaw Lin",
+            "12/MRK(N)000902",
+            "2019-09-03",
+            "Student",
+            "Grade 6",
+            "Naypyitaw",
+            "Naypyitaw",
+            "Zabuthiri",
+        )
+        p_brother = add_person(
+            "HH-DEMO-1001",
+            "ကိုမင်းခန့် (နမူနာ)",
+            "Ko Min Khant (Demo)",
+            "ဦးကျော်မြင့်",
+            "U Kyaw Myint",
+            "13/TAUNGGYI(N)000511",
+            "1992-07-21",
+            "Civil Engineer",
+            "B.E (Civil)",
+            "Yangon",
+            "Taunggyi",
+            "Kamayut",
+        )
 
         # Household HH-DEMO-90421 (Spelling Variance & Name Mismatch)
         p_aye_myat = add_person(
@@ -280,11 +322,26 @@ def seed_database(db_path: Path = DB_PATH, force: bool = False) -> None:
                 (b_id, a_id),
             )
 
-        # HH-DEMO-1001 graph (1-degree & 2-degree)
+        def link_sibling(a_id: int, b_id: int) -> None:
+            conn.execute(
+                "INSERT OR IGNORE INTO relationships (from_person_id, to_person_id, relation_type) VALUES (?, ?, 'sibling')",
+                (a_id, b_id),
+            )
+            conn.execute(
+                "INSERT OR IGNORE INTO relationships (from_person_id, to_person_id, relation_type) VALUES (?, ?, 'sibling')",
+                (b_id, a_id),
+            )
+
+        # HH-DEMO-1001 graph (1-degree & 2-degree with Son, Daughter, Brother)
         link_parent_child(p_kyaw_myint, p_zaw_lin)
         link_parent_child(p_khin_aye, p_zaw_lin)
         link_spouse(p_zaw_lin, p_su_myat)
         link_spouse(p_kyaw_myint, p_khin_aye)
+        link_parent_child(p_zaw_lin, p_son)
+        link_parent_child(p_zaw_lin, p_daughter)
+        link_parent_child(p_su_myat, p_son)
+        link_parent_child(p_su_myat, p_daughter)
+        link_sibling(p_zaw_lin, p_brother)
         link_parent_child(p_ba_tin, p_kyaw_myint)  # 2-degree from Maung Zaw Lin
 
         # HH-DEMO-90421 graph
